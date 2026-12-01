@@ -16,7 +16,7 @@
   const countMonth=arr=>arr.filter(a=>a.attendance_date>=monthStart()&&a.attendance_date<=today());
   async function load(){
     const [a,w,r,p]=await Promise.all([
-      sb.from('jg_attendance').select('id,member_id,attendance_date,work_mode,check_in_at,check_out_at').gte('attendance_date',monthStart()).order('attendance_date',{ascending:false}).limit(150),
+      sb.from('jg_attendance').select('id,member_id,attendance_date,work_mode,check_in_at,check_out_at').eq('member_id',access.member_id).gte('attendance_date',monthStart()).order('attendance_date',{ascending:false}).limit(150),
       isIntern()?Promise.resolve({data:[],error:null}):sb.from('jg_wfh_requests').select('id,member_id,start_date,end_date,status,reason,created_at').order('created_at',{ascending:false}).limit(150),
       isIntern()?Promise.resolve({data:[],error:null}):sb.from('hr_reporting').select('member_id,manager_member_id'),
       isIntern()?Promise.resolve({data:[],error:null}):sb.from('user_access').select('member_id,display_name,access_level,email').limit(100)

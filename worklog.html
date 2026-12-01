@@ -177,12 +177,19 @@
 
   async function loadEntries(){
     const fy=appState?.meta?.currentFY||'2026-27', y=Number(fy.slice(0,4));
-    const r=await sb.from('time_entries')
-      .select('id,user_id,employee_id,work_date,project_id,project_name,project_pond,activity_type,task_description,minutes,locked,created_at')
-      .eq('user_id',user.id).gte('work_date',y+'-04-01').lte('work_date',(y+1)+'-03-31')
-      .order('work_date',{ascending:false}).order('created_at',{ascending:false});
-    if(r.error)return message('Could not load your work log.');
-    entries=r.data||[];
+    const all=[];
+    for(let offset=0;;offset+=500){
+      const r=await sb.from('time_entries')
+        .select('id,user_id,employee_id,work_date,project_id,project_name,project_pond,activity_type,task_description,minutes,locked,created_at')
+        .eq('user_id',user.id).gte('work_date',y+'-04-01').lte('work_date',(y+1)+'-03-31')
+        .order('work_date',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false})
+        .range(offset,offset+499);
+      if(r.error){console.error(r.error);return message('Could not load your complete work log.');}
+      const page=r.data||[];
+      all.push(...page);
+      if(page.length<500)break;
+    }
+    entries=all;
     render();
   }
 

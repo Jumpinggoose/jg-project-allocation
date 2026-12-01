@@ -128,12 +128,21 @@
 
     const fy=appState?.meta?.currentFY||'2026-27';
     const y=Number(fy.slice(0,4));
-    const tr=await sb.from('time_entries')
-      .select('id,user_id,employee_id,work_date,project_id,project_name,project_pond,activity_type,task_description,minutes,locked,created_at')
-      .gte('work_date',y+'-04-01').lte('work_date',(y+1)+'-03-31')
-      .order('work_date',{ascending:false}).order('created_at',{ascending:false});
-    if(tr.error){console.error(tr.error);return message('Could not load employee time entries.');}
-    entries=tr.data||[];
+    // Supabase REST defaults to at most 1,000 rows. The employee dashboard must
+    // load all FY entries, otherwise its totals silently undercount logged time.
+    const all=[];
+    for(let offset=0;;offset+=500){
+      const tr=await sb.from('time_entries')
+        .select('id,user_id,employee_id,work_date,project_id,project_name,project_pond,activity_type,task_description,minutes,locked,created_at')
+        .gte('work_date',y+'-04-01').lte('work_date',(y+1)+'-03-31')
+        .order('work_date',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false})
+        .range(offset,offset+499);
+      if(tr.error){console.error(tr.error);return message('Could not load employee time entries.');}
+      const page=tr.data||[];
+      all.push(...page);
+      if(page.length<500)break;
+    }
+    entries=all;
     render();
   }
 
