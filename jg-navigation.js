@@ -110,7 +110,7 @@
     show('hr-dashboard',Boolean(flags.isManagement));
     show('setup',isAdmin);
     const heading=document.querySelector('.jg-workspace-nav [data-management-section]');
-    if (heading) heading.hidden=!canManage;
+    if (heading) heading.hidden=!(canManage||flags.canApprove||flags.isHR);
     if(isIntern){
       const permitted=new Set(['worklog','profile','attendance','hr']);
       document.querySelectorAll('.jg-workspace-nav [data-view]').forEach(el=>{el.hidden=!permitted.has(el.dataset.view);});
