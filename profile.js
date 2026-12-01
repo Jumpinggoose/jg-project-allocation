@@ -30,7 +30,7 @@
       const joinDate=access.joining_date||members.find(x=>x.id===access.member_id)?.joiningDate||'';
       const joined=joinDate?new Date(joinDate+'T12:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'}):'Not recorded';
       const initials=(access.display_name||name(access.member_id)||'JG').split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
-      window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,canApprove:reporting.some(r=>r.manager_member_id===access.member_id)});
+      window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title,canApprove:reporting.some(r=>r.manager_member_id===access.member_id)});
       document.getElementById('personUser').textContent=access.display_name||name(access.member_id);
       root.innerHTML=
         '<div class="jg-person-card"><div class="jg-person-hero"><div class="jg-person-avatar">'+esc(initials)+'</div><div><h2>'+esc(access.display_name||name(access.member_id))+'</h2><p>'+esc(access.title||'Team Member')+'</p><span class="jg-person-pill">Active account</span></div></div></div>'+
