@@ -2,7 +2,7 @@
 const hcfg=window.JG_SUPABASE;
 const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
-let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear()<2027?2027:new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
+let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear()<2027?2027:new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
 const LEAVE_OPEN_DATE='2027-01-01';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
@@ -61,20 +61,31 @@ try{
  const ar=await (alias?aq.eq('member_id',alias):aq.eq('email',email)).maybeSingle();
  if(ar.error||!ar.data?.active||ar.data.employment_status==='Exited'){location.replace('/login.html');return;}
  access=ar.data;
+ isIntern=/\bintern\b/i.test(String(access.title||''));
+ if(isIntern)tab='calendar';
  hrAdmin=access.access_level==='management'||access.member_id==='bhagya';
  document.querySelectorAll('[data-management-nav]').forEach(x=>x.hidden=access.access_level!=='management'&&access.member_id!=='bhagya');
  document.getElementById('hrEmployeeLogs').hidden=access.access_level==='employee'&&access.member_id!=='bhagya';
  document.getElementById('hrProfitability').hidden=!['piyush@jumpinggoose.com','tuhin@jumpinggoose.com','theo@jumpinggoose.com','accounts@jumpinggoose.com'].includes(email);
  document.getElementById('hrUser').textContent=access.display_name||'Employee';
  document.getElementById('hrLogout').addEventListener('click',async()=>{await hsb.auth.signOut();location.replace('/login.html');});
+ if(isIntern){
+   const {data,error}=await hsb.from('hr_holidays').select('*');
+   if(error)throw error;
+   holidays=data||[];
+   window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title});
+   render();
+   return;
+ }
  const sr=await hsb.from('app_state').select('data').eq('id',1).single();
  if(sr.error)throw sr.error;
  appState=sr.data.data;members=(appState.members||[]).filter(m=>m.name);members.forEach(m=>names.set(m.id,m.name));
  await queryData();canApprove=hrAdmin||isManager(access.member_id);
- window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,canApprove});
+ window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title,canApprove});
  render();
 }catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load People & Leave</h2><p>'+esc(err.message||'Please try again.')+'</p></section>';}}
-function nav(){const items=[['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
+function nav(){if(isIntern)return '<div class="hr-tabs"><button type="button" class="is-active">Holidays</button></div>';
+const items=[['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
 function calendar(){
 let first=new Date(year,month-1,1).getDay();first=(first+6)%7;
 const max=new Date(year,month,0).getDate();
@@ -82,14 +93,14 @@ const cells=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>'<div class="hr-m
 for(let i=0;i<Math.ceil((first+max)/7)*7;i++){
 const d=i-first+1,date=iso(year,month,d),valid=d>=1&&d<=max;
 const holiday=valid?holidays.filter(h=>h.holiday_date===date):[];
-const away=valid?blocks.filter(b=>b.start_date<=date&&b.end_date>=date):[];
+const away=isIntern?[]:(valid?blocks.filter(b=>b.start_date<=date&&b.end_date>=date):[]);
 const events=[...holiday.map(h=>'<span class="event holiday">'+esc(h.holiday_name)+'</span>'),...away.slice(0,3).map(b=>'<span class="event away">'+esc(person(b.member_id))+' · Away</span>')];
 if(away.length>3)events.push('<span class="hr-muted">+'+(away.length-3)+' away</span>');
 cells.push('<div class="hr-day '+(!valid?'outside ':'')+(date===localDate()?'today':'')+'"><strong>'+(valid?d:'')+'</strong>'+events.join('')+'</div>');
 }
 const count=holidays.filter(h=>h.holiday_date.slice(0,4)===String(year)&&h.holiday_type!=='Optional'&&h.location==='All').length;
 const navigation='<div class="hr-row"><div><h2 style="margin:0">'+esc(calendarMonths())+'</h2><div class="hr-muted">Calendar year · '+count+' published company/public holidays · annual list editable by HR</div></div><div class="hr-pills"><button class="hr-action secondary" data-month="-1">‹ Previous</button><button class="hr-action secondary" data-month="1">Next ›</button></div></div>';
-return section('Holiday & Leave Calendar',(leaveIsOpen()?'':'<p class="hr-muted" style="padding:12px 16px;border:1px solid #67455c;border-radius:12px;margin:12px 0">Leave applications are paused until 1 January 2027 while HR prepares the new holiday list. The calendar remains available for reference.</p>')+navigation+'<div class="hr-calendar" style="margin-top:16px">'+cells.join('')+'</div><p class="hr-muted">Holidays will be entered by management. Approved leave appears as “Away”; personal reasons remain private.</p>');
+return section(isIntern?'Holiday Calendar':'Holiday & Leave Calendar',(isIntern?'':leaveIsOpen()?'':'<p class="hr-muted" style="padding:12px 16px;border:1px solid #67455c;border-radius:12px;margin:12px 0">Leave applications are paused until 1 January 2027 while HR prepares the new holiday list. The calendar remains available for reference.</p>')+navigation+'<div class="hr-calendar" style="margin-top:16px">'+cells.join('')+'</div><p class="hr-muted">Holidays will be entered by management. Approved leave appears as “Away”; personal reasons remain private.</p>');
 }
 function leave(){
 if(!leaveIsOpen())return leavePauseMessage();
@@ -141,7 +152,7 @@ const adjustment='<form id="openingForm" class="hr-form"><label>Employee<select 
 return policySection+section('Reporting Managers & Teams',assignment)+section('Opening Balances / Corrections',adjustment);
 }
 function render(){
-if(!['calendar','leave','availability','approvals','settings'].includes(tab)||(tab==='approvals'&&!canApprove)||(tab==='settings'&&!hrAdmin))tab='calendar';
+if(isIntern||!['calendar','leave','availability','approvals','settings'].includes(tab)||(tab==='approvals'&&!canApprove)||(tab==='settings'&&!hrAdmin))tab='calendar';
  const mapped={calendar:'hr',leave:'hr-leave',availability:'hr-team',approvals:'hr-approvals',settings:'hr-settings'};
  document.querySelectorAll('.jg-workspace-nav [data-view]').forEach(item=>item.classList.toggle('is-active',item.dataset.view===mapped[tab]));
 root.innerHTML=nav()+'<div id="hrFlash" hidden></div><div class="hr-row"><div class="hr-muted">Calendar year <strong>'+year+'</strong></div><div class="hr-pills"><button class="hr-action secondary" data-year="-1">‹ Year</button><button class="hr-action secondary" data-year="1">Year ›</button></div></div>'+
@@ -193,7 +204,7 @@ if(r.error)throw r.error;await refresh();message('Reporting line saved for '+per
 async function openingSave(form){const f=new FormData(form);const id=String(f.get('member'));const r=await hsb.from('hr_leave_opening').upsert({member_id:id,calendar_year:year,earned_adjustment:Number(f.get('earned')||0),sick_adjustment:Number(f.get('sick')||0),notes:String(f.get('notes')||'')},{onConflict:'member_id,calendar_year'});if(r.error)throw r.error;await refresh();message('Leave balance adjustment saved.');}
 root.addEventListener('click',async e=>{
 const el=e.target.closest('button');if(!el)return;
-if(el.dataset.tab){tab=el.dataset.tab;const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);render();return;}
+if(el.dataset.tab){if(isIntern && el.dataset.tab!=='calendar')return;tab=el.dataset.tab;const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);render();return;}
 if(el.dataset.month){month+=Number(el.dataset.month);if(month===0){month=12;year--;}if(month===13){month=1;year++;}render();return;}
 if(el.dataset.year){year+=Number(el.dataset.year);render();return;}
 el.disabled=true;
@@ -208,6 +219,7 @@ finally{el.disabled=false;}
 });
 root.addEventListener('submit',async e=>{
 const form=e.target;if(!['leaveForm','policyForm','holidayForm','openingForm'].includes(form.id))return;
+if(isIntern){e.preventDefault();return;}
 e.preventDefault();const btn=form.querySelector('button[type="submit"]');if(btn)btn.disabled=true;
 try{
  if(form.id==='leaveForm')await writeRequest(form);

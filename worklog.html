@@ -151,7 +151,7 @@
   'tuhin@jumpinggoose.com',
   'accounts@jumpinggoose.com',
   'theo@jumpinggoose.com'].includes(email));
-    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email});
+    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title});
     const mobileMenu=document.getElementById('worklogMobileMenu');
     const sidebarNav=document.getElementById('worklogSidebarNav');
     mobileMenu.addEventListener('click',()=>{

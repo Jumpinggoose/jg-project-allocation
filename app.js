@@ -238,6 +238,11 @@ async function loadSession() {
       return false;
     }
 
+    // Interns use the four self-service modules, never the project dashboard.
+    if (/\bintern\b/i.test(String(access.title||''))) {
+      window.location.replace('/worklog.html');
+      return false;
+    }
     const role = email === 'accounts@jumpinggoose.com'
       ? 'admin'
       : access.access_level === 'management'
@@ -255,7 +260,7 @@ async function loadSession() {
       lastWorkingDate: access.last_working_date || ''
     };
 
-    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email});
+    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title});
     const roleLabel = sessionUser.role === 'admin' ? 'Management' : (sessionUser.role === 'editor' ? 'Project Manager' : 'Employee · View Only');
     const lifecycleLabel = sessionUser.employmentStatus === 'Notice Period'
       ? ` · Notice Period${sessionUser.lastWorkingDate ? ` · LWD ${formatDate(sessionUser.lastWorkingDate)}` : ''}`
