@@ -106,7 +106,7 @@
     show('hr-approvals',isAdmin||canApprove);
     show('hr-team',canManage);
     show('directory',Boolean(flags.isManagement));
-    show('people-operations',Boolean(flags.isManagement));
+    show('people-operations',Boolean(flags.isManagement)||Boolean(flags.canApprove)||Boolean(flags.isHR));
     show('hr-dashboard',Boolean(flags.isManagement));
     show('setup',isAdmin);
     const heading=document.querySelector('.jg-workspace-nav [data-management-section]');
@@ -136,7 +136,7 @@
     const isIntern=/\bintern\b/i.test(String(title||''));
     const flags={isAdmin:isIntern?false:isAdmin,canManage:isIntern?false:canManage,
       allowedFinance:isIntern?false:allowedFinance,canApprove:isIntern?false:Boolean(canApprove),
-      isManagement:isIntern?false:level==='management',isIntern};
+      isManagement:isIntern?false:level==='management',isHR:memberId==='bhagya',isIntern};
     applyVisibility(flags);
     try { sessionStorage.setItem(ACCESS_CACHE_KEY,JSON.stringify(flags)); } catch (_) {}
     if(isIntern){
