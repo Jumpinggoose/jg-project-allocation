@@ -62,8 +62,20 @@
    return t?.status==='Completed'||t?.status==='Not applicable';
  };
  const assetCount=id=>assets.filter(a=>a.assigned_member_id===id&&a.status==='Assigned').length;
- const phase=e=>e.employment_status==='Notice Period'||e.employment_status==='Exited'?'exiting':
-   e.joining_date&&e.joining_date>=new Date(Date.now()-45*86400000).toISOString().slice(0,10)?'joining':'active';
+ // Onboarding should end when its four milestones are complete, not when a
+ // fixed number of days passes. Incomplete started checklists remain visible.
+ // Legacy employees with no onboarding activity stay in Active.
+ const phase=e=>{
+   if(e.employment_status==='Notice Period'||e.employment_status==='Exited')return 'exiting';
+   const milestones=tasks.filter(t=>t.member_id===e.member_id&&t.lifecycle_type==='Onboarding'
+     && onboardSteps.some(([title])=>title===t.task_title));
+   const onboardingComplete=onboardSteps.every(([title])=>completed(e.member_id,'Onboarding',title));
+   if(onboardingComplete)return 'active';
+   if(milestones.length>0)return 'joining';
+   const joiningDate=e.joining_date||'';
+   const recentThreshold=new Date(Date.now()-45*86400000).toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'});
+   return joiningDate&&joiningDate>=recentThreshold?'joining':'active';
+ };
  function lifecycleView(){
    const areas=[['joining','Joining'],['active','Active'],['exiting','Exiting']];
    const stage=window.lifecycleStage||'exiting';
