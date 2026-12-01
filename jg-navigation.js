@@ -95,6 +95,7 @@
   function applyVisibility(flags) {
     if (!flags || typeof flags !== 'object') return;
     const {canManage, isAdmin, allowedFinance, canApprove} = flags;
+    const isIntern=Boolean(flags.isIntern);
     document.querySelectorAll('.jg-workspace-nav [data-management-nav]').forEach(el => {el.hidden = !canManage;});
     const ids = {employeeLogsLink:canManage,profitLink:allowedFinance,hrEmployeeLogs:canManage,hrProfitability:allowedFinance};
     Object.entries(ids).forEach(([id,visible]) => {const el=document.getElementById(id);if(el)el.hidden=!visible;});
@@ -110,6 +111,15 @@
     show('setup',isAdmin);
     const heading=document.querySelector('.jg-workspace-nav [data-management-section]');
     if (heading) heading.hidden=!canManage;
+    if(isIntern){
+      const permitted=new Set(['worklog','profile','attendance','hr']);
+      document.querySelectorAll('.jg-workspace-nav [data-view]').forEach(el=>{el.hidden=!permitted.has(el.dataset.view);});
+      document.querySelectorAll('.jg-workspace-nav [data-management-section],.jg-workspace-nav [data-pond-folder]').forEach(el=>{el.hidden=true;});
+      const attend=document.querySelector('.jg-workspace-nav [data-view="attendance"] span:last-child');
+      if(attend)attend.textContent='My Attendance';
+      const holidays=document.querySelector('.jg-workspace-nav [data-view="hr"] span:last-child');
+      if(holidays)holidays.textContent='Calendar & Holidays';
+    }
   }
   function restoreVisibility() {
     try {
@@ -119,13 +129,22 @@
         typeof cached.canApprove==='boolean' && typeof cached.isManagement==='boolean') applyVisibility(cached);
     } catch (_) { /* Storage can be unavailable; fall back to permissions fetch. */ }
   }
-  function setAccess({level='employee',memberId='',email='',canApprove=false}={}){
+  function setAccess({level='employee',memberId='',email='',title='',canApprove=false}={}){
     const isAdmin=level==='management'||memberId==='bhagya';
     const canManage=isAdmin||level==='project_manager';
     const allowedFinance=isAdmin&&['piyush@jumpinggoose.com','tuhin@jumpinggoose.com','accounts@jumpinggoose.com','theo@jumpinggoose.com'].includes(String(email).toLowerCase());
-    const flags={isAdmin,canManage,allowedFinance,canApprove:Boolean(canApprove),isManagement:level==='management'};
+    const isIntern=/\bintern\b/i.test(String(title||''));
+    const flags={isAdmin:isIntern?false:isAdmin,canManage:isIntern?false:canManage,
+      allowedFinance:isIntern?false:allowedFinance,canApprove:isIntern?false:Boolean(canApprove),
+      isManagement:isIntern?false:level==='management',isIntern};
     applyVisibility(flags);
     try { sessionStorage.setItem(ACCESS_CACHE_KEY,JSON.stringify(flags)); } catch (_) {}
+    if(isIntern){
+      const allowed=path.includes('/worklog.html')||path.includes('/profile.html')||
+        path.includes('/attendance.html')||path.includes('/hr.html');
+      if(!allowed){location.replace('/worklog.html');return;}
+      if(path.includes('/hr.html')&&tab!=='calendar')location.replace('/hr.html?tab=calendar');
+    }
 
   }
   document.addEventListener('click',event=>{
