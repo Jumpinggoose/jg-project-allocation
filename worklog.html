@@ -151,7 +151,9 @@
   'tuhin@jumpinggoose.com',
   'accounts@jumpinggoose.com',
   'theo@jumpinggoose.com'].includes(email));
-    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title});
+    const myReports=await sb.from('hr_reporting').select('member_id').eq('manager_member_id',access.member_id).limit(1);
+    window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title,
+      canApprove:!myReports.error&&Boolean(myReports.data?.length)});
     const mobileMenu=document.getElementById('worklogMobileMenu');
     const sidebarNav=document.getElementById('worklogSidebarNav');
     mobileMenu.addEventListener('click',()=>{
