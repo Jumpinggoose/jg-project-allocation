@@ -115,6 +115,9 @@
  async function saveAsset(form){
   const f=new FormData(form),status=String(f.get('status')),assigned=String(f.get('assigned_member_id')||'');
   if(status==='Assigned'&&!assigned)throw Error('Select an employee for an assigned asset.');
+  if(status!=='Assigned'&&assigned)throw Error('An employee is selected. Change Status to Assigned or clear the employee.');
+  if(status==='Assigned'&&!staff.some(x=>x.member_id===assigned&&x.active))
+    throw Error('Select an active employee to assign this asset.');
   const payload={asset_tag:String(f.get('asset_tag')).trim(),asset_type:String(f.get('asset_type')).trim(),description:String(f.get('description')).trim(),brand:String(f.get('brand')||'').trim()||null,model:String(f.get('model')||'').trim()||null,serial_number:String(f.get('serial_number')||'').trim()||null,acquired_on:f.get('acquired_on')||null,condition:f.get('condition'),status,assigned_member_id:status==='Assigned'?assigned:null,assigned_on:status==='Assigned'?(f.get('assigned_on')||date()):null,notes:String(f.get('notes')||'').trim()||null,updated_at:new Date().toISOString()};
   const before=assets.find(x=>x.id===editing);
   let result;
@@ -139,7 +142,7 @@
   const action=!before?'Created':before.status==='Assigned'&&status!=='Assigned'?'Returned':(status==='Assigned'&&before.assigned_member_id!==assigned)?'Assigned':status==='Retired'?'Retired':status==='Lost'?'Lost':'Updated';
   const hist=await sb.from('hr_asset_history').insert({asset_id:result.data.id,action,member_id:status==='Assigned'?assigned:before?.assigned_member_id||null,notes:payload.notes});
   if(hist.error)throw Error('Asset saved, but history could not be recorded: '+hist.error.message);
-  editing=null;search='';await reload();render();message('Asset saved and activity recorded.');
+  editing=null;search='';await reload();render();message(status==='Assigned'?'Asset assigned to '+member(assigned)+' and activity recorded.':'Asset saved and activity recorded.');
  }
  async function returnAsset(id){
   const old=assets.find(x=>x.id===id);if(!old||old.status!=='Assigned')return;
@@ -186,6 +189,31 @@
  root.addEventListener('input',e=>{if(e.target.id==='opsSearch'){search=e.target.value;const pos=e.target.selectionStart;render();document.getElementById('opsSearch')?.focus();document.getElementById('opsSearch')?.setSelectionRange(pos,pos);}});
  root.addEventListener('change',async e=>{
   if(e.target.id==='opsEmployeeFilter'){employeeFilter=e.target.value;render();return;}
+  if(e.target.name==='assigned_member_id'&&e.target.form?.id==='assetForm'){
+    const form=e.target.form;
+    const status=form.elements.namedItem('status');
+    const assignedOn=form.elements.namedItem('assigned_on');
+    if(e.target.value){
+      if(status)status.value='Assigned';
+      if(assignedOn&&!assignedOn.value)assignedOn.value=date();
+    }else if(status?.value==='Assigned'){
+      status.value='Available';
+      if(assignedOn)assignedOn.value='';
+    }
+    return;
+  }
+  if(e.target.name==='status'&&e.target.form?.id==='assetForm'){
+    const form=e.target.form;
+    const person=form.elements.namedItem('assigned_member_id');
+    const assignedOn=form.elements.namedItem('assigned_on');
+    if(e.target.value==='Assigned'){
+      if(assignedOn&&!assignedOn.value)assignedOn.value=date();
+    }else{
+      if(person)person.value='';
+      if(assignedOn)assignedOn.value='';
+    }
+    return;
+  }
   if(e.target.name==='asset_type'&&!editing){
    const tag=e.target.form?.elements.namedItem('asset_tag');
    if(tag)tag.value=nextAssetTag(e.target.value);
