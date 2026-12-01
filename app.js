@@ -1697,7 +1697,21 @@ function localDate() {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
 }
 
-function openMemberModal({ member = null, group = null } = {}) {
+async function openMemberModal({ member = null, group = null } = {}) {
+  let currentManagerId = '';
+  if (member && storageMode === 'server') {
+    const result = await supabaseClient.from('hr_reporting')
+      .select('manager_member_id').eq('member_id',member.id).maybeSingle();
+    if (result.error) {
+      showToast('Could not load this employee’s reporting manager. Please try again.','error');
+      return;
+    }
+    currentManagerId = result.data?.manager_member_id || '';
+  }
+  const managerOptions = state.members
+    .filter(person=>person.id !== member?.id && person.active && person.employmentStatus !== 'Exited')
+    .sort((a,b)=>a.name.localeCompare(b.name))
+    .map(person=>`<option value="${escapeAttr(person.id)}" ${currentManagerId===person.id?'selected':''}>${escapeHtml(person.name)} · ${escapeHtml(person.group)}</option>`).join('');
   const isEdit = Boolean(member);
   const draft = member ? deepClone(member) : {
     id: '',
@@ -1753,7 +1767,12 @@ function openMemberModal({ member = null, group = null } = {}) {
           <select id="memberGroup">${GROUPS.map((item) => `<option value="${item}" ${draft.group === item ? 'selected' : ''}>${item}</option>`).join('')}</select>
         </div>
         <div class="field span-2">
-          <div class="field-help">Reporting manager and HR team can be assigned in <a href="/hr.html" target="_blank" rel="noopener">People &amp; Leave → HR Settings</a> after saving this employee.</div>
+          <label for="memberReportingManager">Reporting manager${isEdit?'':' *'}</label>
+          <select id="memberReportingManager" ${isEdit?'':'required'}>
+            <option value="">${isEdit?'No reporting manager':'Select reporting manager'}</option>
+            ${managerOptions}
+          </select>
+          <div class="field-help">Saved directly to the reporting hierarchy and used for weekly manager Work Log emails. ${isEdit?'Leave blank for a top-level employee.':'Select a manager before adding this employee.'}</div>
         </div>
         <div class="field">
           <label for="memberType">Member type</label>
@@ -1805,7 +1824,7 @@ function openMemberModal({ member = null, group = null } = {}) {
   const updateLifecycleNotice = () => {
     const status = statusSelect.value;
     const notice = document.getElementById('memberLifecycleNotice');
-    if (status === 'Notice Period') notice.textContent = 'Notice Period: the employee can continue logging time and remains available for current/new allocations until management marks them Exited.';
+    if (status === 'Notice Period') notice.textContent = 'Notice Period: access continues through the last working date. The system automatically marks the employee Exited shortly after midnight IST on the following day.';
     else if (status === 'Exited') notice.textContent = 'Exited: future allocation and app access are disabled. Existing assignments, work logs, salary history and project-cost history are preserved.';
     else notice.textContent = 'Active employees are available for project allocation and Work Log access.';
   };
@@ -1841,6 +1860,11 @@ async function saveMemberFromModal(memberId) {
   const email = document.getElementById('memberEmail').value.trim().toLowerCase();
   const accessLevel = document.getElementById('memberAccessLevel').value;
   const memberType = document.getElementById('memberType').value;
+  const reportingManagerId = document.getElementById('memberReportingManager').value;
+  if(!memberId && !reportingManagerId)
+    return showModalError(errorEl,'Please select the employee’s reporting manager.');
+  if(reportingManagerId && !state.members.some(person=>person.id===reportingManagerId && person.active && person.id!==memberId))
+    return showModalError(errorEl,'Please choose a valid, active reporting manager.');
   const designation = document.getElementById('memberDesignation').value.trim();
   const joiningDate = document.getElementById('memberJoiningDate').value;
   if (joiningDate && (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate) || joiningDate > localDate())) {
@@ -1910,6 +1934,7 @@ async function saveMemberFromModal(memberId) {
 
     if (storageMode === 'server') {
       await syncEmployeeAccess(member);
+      await syncEmployeeReporting(member, reportingManagerId);
     }
 
     scheduleSave();
@@ -1932,6 +1957,22 @@ async function saveMemberFromModal(memberId) {
     saveButton.disabled = false;
     saveButton.textContent = existingIndex >= 0 ? 'Save changes' : 'Add member';
   }
+}
+
+async function syncEmployeeReporting(member,managerId) {
+  // Preserve the existing top-level reporting records unless explicitly changed.
+  const {data:existing,error:readError}=await supabaseClient.from('hr_reporting')
+    .select('member_id,manager_member_id').eq('member_id',member.id).maybeSingle();
+  if(readError)throw readError;
+  if(!existing && !managerId)return;
+  const {error}=await supabaseClient.from('hr_reporting').upsert({
+    member_id:member.id,
+    manager_member_id:managerId||null,
+    team:member.group,
+    effective_from:member.joiningDate||localDate(),
+    updated_at:new Date().toISOString()
+  },{onConflict:'member_id'});
+  if(error)throw error;
 }
 
 async function syncEmployeeAccess(member) {
