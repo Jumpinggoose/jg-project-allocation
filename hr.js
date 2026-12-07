@@ -2,7 +2,7 @@
 const hcfg=window.JG_SUPABASE;
 const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
-let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],attendance=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
+let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
 const LEAVE_OPEN_DATE='2027-01-01';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
@@ -46,10 +46,10 @@ function balance(id,type){const key=type==='Earned Leave'?'earned_adjustment':'s
 async function queryData(){
 const result=await Promise.all([
  hsb.from('hr_reporting').select('*'),hsb.from('hr_policy').select('*'),hsb.from('hr_holidays').select('*'),
- hsb.from('hr_leave_requests').select('*'),hsb.from('hr_leave_blocks').select('*'),hsb.from('hr_leave_opening').select('*'),hsb.from('jg_attendance').select('member_id,attendance_date,work_mode,check_in_at,check_out_at').eq('attendance_date',localDate())
+ hsb.from('hr_leave_requests').select('*'),hsb.from('hr_leave_blocks').select('*'),hsb.from('hr_leave_opening').select('*')
 ]);
 for(const q of result){if(q.error)throw q.error;}
-[reporting,policies,holidays,requests,blocks,openings,attendance]=result.map(q=>q.data||[]);
+[reporting,policies,holidays,requests,blocks,openings]=result.map(q=>q.data||[]);
 }
 async function refresh(){try{await queryData();render();}catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load the HR workspace</h2><p>'+esc(err.message||'Please refresh and try again.')+'</p></section>';}}
 async function init(){
@@ -116,26 +116,37 @@ return cards+'<div class="hr-two">'+section('Request Leave',form)+section('My Le
 }
 
 function todayStatus(){
- const date=localDate(),dayLabel=fmt(date),isWeekend=[0,6].includes(new Date(date+'T12:00:00').getDay());
- const companyHoliday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
- const active=members.filter(m=>m.active!==false&&m.type!=='Intern'&&m.type!=='Freelancer');
- const rows=active.map(m=>{
-  const leave=blocks.find(b=>b.member_id===m.id&&b.start_date<=date&&b.end_date>=date);
-  const record=attendance.find(a=>a.member_id===m.id);
-  const status=companyHoliday?'Holiday':isWeekend?'Weekend':leave?'Approved leave':record?.check_out_at?'Checked out':record?.check_in_at?(record.work_mode==='WFH'?'WFH':'In office'):'Not checked in';
-  return {id:m.id,name:m.name,team:group(m.id),status,record,leave};
- }).sort((a,b)=>a.name.localeCompare(b.name));
- const count=status=>rows.filter(r=>r.status===status).length;
+ const now=localDate(), currentMonth=year===Number(now.slice(0,4))&&month===Number(now.slice(5,7));
+ const first=iso(year,month,1), max=new Date(year,month,0).getDate(), last=iso(year,month,max);
+ const active=members.filter(m=>m.active!==false&&m.type!=='Intern'&&m.type!=='Freelancer').sort((a,b)=>a.name.localeCompare(b.name));
+ const dayStatus=(id,date)=>{
+  const day=new Date(date+'T12:00:00').getDay();
+  const holiday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
+  const leave=blocks.find(b=>b.member_id===id&&b.start_date<=date&&b.end_date>=date);
+  const pending=requests.find(r=>r.member_id===id&&r.status==='Pending'&&r.start_date<=date&&r.end_date>=date);
+  if(leave)return {type:'leave',label:'Approved leave'};
+  if(holiday)return {type:'holiday',label:holiday.holiday_name};
+  if(day===0||day===6)return {type:'weekend',label:'Weekend'};
+  if(pending)return {type:'pending',label:'Leave requested (pending approval)'};
+  return {type:'workday',label:'Scheduled working day'};
+ };
+ const offToday=active.filter(m=>dayStatus(m.id,now).type==='leave');
+ const todayPending=active.filter(m=>dayStatus(m.id,now).type==='pending');
+ const todayOffRows=offToday.map(m=>'<div class="hr-row hr-list-item"><strong>'+esc(m.name)+'</strong><span class="hr-muted">'+esc(group(m.id))+'</span></div>').join('');
+ const monthLeave=active.map(m=>({member:m,days:Array.from({length:max},(_,i)=>dayStatus(m.id,iso(year,month,i+1)))}));
+ const offMonth=monthLeave.reduce((n,r)=>n+r.days.filter(d=>d.type==='leave').length,0);
  const pending=requests.filter(r=>r.status==='Pending'&&(hrAdmin||reporting.some(x=>x.member_id===r.member_id&&x.manager_member_id===access.member_id)));
- const stats=[['Team members',rows.length],['In office',count('In office')],['Working from home',count('WFH')],['Approved leave',count('Approved leave')],['Not checked in',count('Not checked in')],['Pending approvals',pending.length]];
+ const nextSeven=active.filter(m=>{for(let i=1;i<=7;i++){let d=new Date(now+'T12:00:00');d.setDate(d.getDate()+i);if(dayStatus(m.id,localISO(d)).type==='leave')return true;}return false;});
+ const stats=[['People off today',offToday.length],['Scheduled today',active.length-offToday.length],['Leave days this month',offMonth],['Off in next 7 days',nextSeven.length],['Pending approvals',pending.length]];
  const summary='<div class="hr-today-stats">'+stats.map(([name,num])=>'<div class="hr-today-stat"><span class="hr-muted">'+esc(name)+'</span><strong>'+num+'</strong></div>').join('')+'</div>';
- const requestsPanel=section('Pending leave requests','<div class="hr-list">'+(pending.length?pending.map(r=>'<div class="hr-row hr-list-item"><span><strong>'+esc(person(r.member_id))+'</strong><span class="hr-muted" style="display:block">'+esc(r.leave_type)+' · '+fmt(r.start_date)+' to '+fmt(r.end_date)+'</span></span>'+(canApprove?'<span class="hr-pills"><button class="hr-action secondary" data-decision="Rejected" data-id="'+esc(r.id)+'">Reject</button><button class="hr-action" data-decision="Approved" data-id="'+esc(r.id)+'">Approve</button></span>':statusPill('Pending'))+'</div>').join(''):'<p class="hr-muted">No pending leave requests in your approval queue.</p>')+'</div>');
- const groupCard=g=>section(g+' · Team status','<div class="hr-list">'+(rows.filter(r=>r.team===g).map(r=>'<div class="hr-row hr-list-item"><strong>'+esc(r.name)+'</strong><span class="hr-pill '+(r.status==='Approved leave'?'approved':r.status==='Not checked in'?'pending':'')+'">'+esc(r.status)+'</span></div>').join('')||'<p class="hr-muted">No team members assigned.</p>')+'</div>');
- return '<div class="hr-row"><div><h2 style="margin:0">Today’s Status</h2><p class="hr-muted">'+dayLabel+' · Live check-ins and approved leave</p></div><button class="hr-action secondary" data-refresh-today="1">Refresh status</button></div>'+summary+
- (companyHoliday?'<p class="hr-muted">Company holiday: '+esc(companyHoliday.holiday_name)+'</p>':isWeekend?'<p class="hr-muted">Weekend · check-in status is informational.</p>':'')+
- '<div class="hr-two">'+section('Attendance summary','<div class="hr-list">'+[['Checked out',count('Checked out')],['In office',count('In office')],['Working from home',count('WFH')],['Approved leave',count('Approved leave')],['Not checked in',count('Not checked in')]].map(([x,n])=>row2(x,n)).join('')+'</div>')+requestsPanel+'</div>'+
- '<div class="hr-grid">'+['POND 1','POND 2','POOL'].map(groupCard).join('')+'</div>'+
- '<p class="hr-muted">Not checked in means no attendance record is visible, not confirmed absence. Approved leave and attendance are separate signals. Check-in counts reflect the records accessible to your account.</p>';
+ const offPanel=section('People off today · '+fmt(now),'<div class="hr-list">'+(todayOffRows||'<p class="hr-muted">Nobody has approved leave for today.</p>')+'</div>'+(todayPending.length?'<p class="hr-muted">'+todayPending.map(x=>esc(x.name)).join(', ')+' have pending requests for today.</p>':''));
+ const upcoming=blocks.filter(b=>b.end_date>=now&&b.start_date<=localISO(new Date(new Date(now+'T12:00:00').getTime()+7*86400000))).sort((a,b)=>a.start_date.localeCompare(b.start_date));
+ const upcomingPanel=section('Upcoming approved leave · Next 7 days','<div class="hr-list">'+(upcoming.length?upcoming.map(b=>'<div class="hr-row hr-list-item"><strong>'+esc(person(b.member_id))+'</strong><span class="hr-muted">'+fmt(b.start_date)+' – '+fmt(b.end_date)+'</span></div>').join(''):'<p class="hr-muted">No upcoming approved leave.</p>')+'</div>');
+ const requestsPanel=section('Pending leave requests','<div class="hr-list">'+(pending.length?pending.map(r=>'<div class="hr-row hr-list-item"><span><strong>'+esc(person(r.member_id))+'</strong><span class="hr-muted" style="display:block">'+esc(r.leave_type)+' · '+fmt(r.start_date)+' – '+fmt(r.end_date)+'</span></span>'+(canApprove&&leaveIsOpen()?'<span class="hr-pills"><button class="hr-action secondary" data-decision="Rejected" data-id="'+esc(r.id)+'">Reject</button><button class="hr-action" data-decision="Approved" data-id="'+esc(r.id)+'">Approve</button></span>':statusPill('Pending'))+'</div>').join(''):'<p class="hr-muted">No pending requests in your approval queue.</p>')+'</div>');
+ const headers=Array.from({length:max},(_,i)=>{const d=new Date(iso(year,month,i+1)+'T12:00:00'),weekend=[0,6].includes(d.getDay());return '<span class="hr-roster-date'+(weekend?' is-weekend':'')+'" title="'+esc(fmt(iso(year,month,i+1)))+'">'+(i+1)+'</span>';}).join('');
+ const lines=monthLeave.map(({member:m,days})=>'<div class="hr-roster-row"><span class="hr-roster-name" title="'+esc(m.name)+'">'+esc(m.name)+'</span><div class="hr-roster-days">'+days.map((d,i)=>'<span class="hr-roster-dot is-'+d.type+(currentMonth&&i+1===Number(now.slice(8,10))?' is-today':'')+'" title="'+esc(m.name+' · '+fmt(iso(year,month,i+1))+' · '+d.label)+'" aria-label="'+esc(d.label)+'">'+(i+1)+'</span>').join('')+'</div><strong class="hr-roster-total">'+days.filter(d=>d.type==='leave').length+'</strong></div>').join('');
+ const roster='<section class="hr-card hr-roster-card"><div class="hr-row"><div><h2 style="margin:0">Team Leave Calendar</h2><p class="hr-muted">'+esc(calendarMonths())+' · All employees · '+offMonth+' approved employee-leave days</p></div><div class="hr-pills"><button class="hr-action secondary" data-month="-1">‹</button><button class="hr-action secondary" data-month="1">›</button></div></div><div class="hr-roster-key"><span><i class="hr-roster-swatch is-leave"></i>Approved leave</span><span><i class="hr-roster-swatch is-pending"></i>Pending</span><span><i class="hr-roster-swatch is-holiday"></i>Holiday</span><span><i class="hr-roster-swatch is-weekend"></i>Weekend</span><span><i class="hr-roster-swatch is-workday"></i>Working day</span></div><div class="hr-roster-scroll"><div class="hr-roster-inner"><div class="hr-roster-row hr-roster-header"><strong class="hr-roster-name">Employee</strong><div class="hr-roster-days">'+headers+'</div><strong class="hr-roster-total">Off</strong></div>'+lines+'</div></div><p class="hr-muted">Numbers are calendar dates. An unmarked working day means no approved leave is recorded, not confirmed attendance. Each employee is shown on a separate row; no names are hidden behind “+more”.</p></section>';
+ return '<div class="hr-row"><div><h2 style="margin:0">Today’s Leave Overview</h2><p class="hr-muted">'+fmt(now)+' · Approved absences, upcoming leave and month-wide team visibility</p></div><button class="hr-action secondary" data-refresh-today="1">Refresh</button></div>'+summary+'<div class="hr-grid">'+offPanel+upcomingPanel+requestsPanel+'</div>'+roster;
 }
 
 function availability(){
