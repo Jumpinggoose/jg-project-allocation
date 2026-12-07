@@ -4,9 +4,9 @@ const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
 let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear()<2027?2027:new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
-const LEAVE_OPEN_DATE='2027-01-01';
+const LEAVE_OPEN_DATE='2026-12-01';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
-const leavePauseMessage=()=>section('Leave applications reopen 1 January 2027','<p class="hr-muted">Leave requests are temporarily unavailable while HR finalises the 2027 holiday calendar and leave policy. You can continue viewing the Holiday & Leave Calendar. New requests can be submitted from 1 January 2027.</p><p class="hr-muted">No action is needed from employees at this stage.</p>');
+const leavePauseMessage=()=>section('Leave applications open from 1 December 2026','<p class="hr-muted">Leave requests are temporarily unavailable before 1 December 2026 and leave policy. You can continue viewing the Holiday & Leave Calendar. New requests can be submitted from 1 January 2027.</p><p class="hr-muted">No action is needed from employees at this stage.</p>');
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function iso(y,m,d){return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
@@ -85,7 +85,7 @@ try{
  render();
 }catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load People & Leave</h2><p>'+esc(err.message||'Please try again.')+'</p></section>';}}
 function nav(){if(isIntern)return '<div class="hr-tabs"><button type="button" class="is-active">Holidays</button></div>';
-const items=[['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
+const items=[['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Dec 2026'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
 function calendar(){
 let first=new Date(year,month-1,1).getDay();first=(first+6)%7;
 const max=new Date(year,month,0).getDate();
@@ -159,7 +159,7 @@ root.innerHTML=nav()+'<div id="hrFlash" hidden></div><div class="hr-row"><div cl
 (tab==='calendar'?calendar():tab==='leave'?leave():tab==='availability'?availability():tab==='approvals'?approvals():settings());
 }
 async function writeRequest(form){
-if(!leaveIsOpen())throw Error('Leave requests reopen on 1 January 2027.');
+if(!leaveIsOpen())throw Error('Leave requests open from 1 December 2026.');
 const f=new FormData(form),type=f.get('type'),start=String(f.get('start')),end=String(f.get('end')),reason=String(f.get('reason')||'').trim();
 if(!['Earned Leave','Sick Leave','Compassion Leave'].includes(type))throw Error('Unsupported leave type. Contact HR.');
 const days=daysRange(start,end);
@@ -178,7 +178,7 @@ const result=await hsb.from('hr_leave_requests').insert(payload);if(result.error
 await refresh();message('Leave request submitted. HR / reporting manager will review it.');
 }
 async function decision(id,status){
-if(!leaveIsOpen())throw Error('Leave approvals reopen on 1 January 2027.');
+if(!leaveIsOpen())throw Error('Leave approvals open from 1 December 2026.');
 if(!canApprove)return;
 const req=requests.find(r=>r.id===id);if(!req||req.status!=='Pending')throw Error('This request is no longer pending.');
 if(!window.confirm(status+' the request from '+person(req.member_id)+'?'))return;
