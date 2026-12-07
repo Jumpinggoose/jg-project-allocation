@@ -124,9 +124,9 @@ function todayStatus(){
   const holiday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
   const leave=blocks.find(b=>b.member_id===id&&b.start_date<=date&&b.end_date>=date);
   const pending=requests.find(r=>r.member_id===id&&r.status==='Pending'&&r.start_date<=date&&r.end_date>=date);
-  if(leave)return {type:'leave',label:'Approved leave'};
   if(holiday)return {type:'holiday',label:holiday.holiday_name};
   if(day===0||day===6)return {type:'weekend',label:'Weekend'};
+  if(leave)return {type:'leave',label:'Approved leave'};
   if(pending)return {type:'pending',label:'Leave requested (pending approval)'};
   return {type:'workday',label:'Scheduled working day'};
  };
