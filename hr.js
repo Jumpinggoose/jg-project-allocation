@@ -2,11 +2,11 @@
 const hcfg=window.JG_SUPABASE;
 const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
-let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear()<2027?2027:new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
+let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
 const LEAVE_OPEN_DATE='2026-12-01';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
-const leavePauseMessage=()=>section('Leave applications open from 1 December 2026','<p class="hr-muted">Leave requests are temporarily unavailable before 1 December 2026 and leave policy. You can continue viewing the Holiday & Leave Calendar. New requests can be submitted from 1 January 2027.</p><p class="hr-muted">No action is needed from employees at this stage.</p>');
+const leavePauseMessage=()=>section('Leave applications open from 1 December 2026','<p class="hr-muted">Leave applications are available from 1 December 2026. Approved requests appear automatically in the Work Log calendar.</p>');
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function iso(y,m,d){return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
