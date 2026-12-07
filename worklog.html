@@ -82,6 +82,28 @@
       .worklog-entry-grid input,.worklog-entry-grid select{min-width:0}
       .worklog-add-wrap .button{padding-left:10px;padding-right:10px}
     }
+
+    /* Compact month consistency tracker, one unbroken row at desktop widths. */
+    .wl-month-strip{padding:17px 20px 15px;min-width:0}
+    .wl-month-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+    .wl-month-head strong{font-size:15px}
+    .wl-month-head small{display:block;color:var(--muted);margin-top:4px;font-size:11px}
+    .wl-month-track{display:grid;grid-template-columns:repeat(var(--wl-days),minmax(0,1fr));align-items:center;gap:clamp(1px,.28vw,5px);width:100%;min-width:0}
+    .wl-month-dot{box-sizing:border-box;min-width:0;width:100%;max-width:28px;aspect-ratio:1;border-radius:50%;border:1px solid transparent;display:grid;place-items:center;justify-self:center;padding:0;font:700 clamp(7px,.85vw,11px)/1 inherit;cursor:pointer;transition:filter .12s;color:#fff}
+    .wl-month-dot:hover{filter:brightness(1.15)}
+    .wl-month-dot:focus-visible{outline:2px solid #fff;outline-offset:3px}
+    .wl-month-dot.is-selected{box-shadow:0 0 0 2px #f6ddea}
+    .wl-month-dot.is-filled{background:#246f4a;border-color:#348c60}
+    .wl-month-dot.is-missing{background:#a93e4b;border-color:#c95d67}
+    .wl-month-dot.is-off{background:#a76b37;border-color:#ca8745}
+    .wl-month-dot.is-leave{background:#dabc57;border-color:#e8cd79;color:#201a08}
+    .wl-month-dot.is-upcoming{background:#403c45;border-color:#55505c;color:#c1bcc6}
+    .wl-month-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:15px}
+    .wl-month-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+    .wl-month-key{display:inline-flex;align-items:center;gap:6px}
+    .wl-month-swatch{display:inline-block;width:9px;height:9px;border-radius:50%}
+    .wl-month-status{color:var(--muted);font-size:11px}
+    @media(max-width:760px){.wl-month-strip{padding:13px 11px}.wl-month-track{gap:1px}.wl-month-dot{font-size:7px;border-width:0}.wl-month-legend{gap:8px;font-size:10px}}
   </style>
   <link rel="stylesheet" href="jg-navigation.css">
 </head>
@@ -124,7 +146,7 @@
   const INTERNAL_ACTIVITY_TYPES=['Internal Meeting','Team / Pond Meeting','All Hands','Management / Coordination','Training / Learning','Recruitment / Interviews','Internal Planning / Operations','Accounts / Accounting','JG Admin','Other Internal'];
   const cfg=window.JG_SUPABASE;
   const sb=window.supabase.createClient(cfg.url,cfg.publishableKey);
-  let user=null, access=null, appState=null, entries=[], editingEntryId=null, lastSelectedProjectId='', selectedDate=new URLSearchParams(location.search).get('date')||localDate(), worklogMode=new URLSearchParams(location.search).get('mode')==='monthly'?'monthly':'daily';
+  let user=null, access=null, appState=null, entries=[], holidays=[], approvedLeaves=[], calendarLoadError=false, editingEntryId=null, lastSelectedProjectId='', selectedDate=new URLSearchParams(location.search).get('date')||localDate(), worklogMode=new URLSearchParams(location.search).get('mode')==='monthly'?'monthly':'daily';
 
   document.addEventListener('DOMContentLoaded',init);
 
@@ -170,7 +192,22 @@
     const sr=await stateRequest;
     if(sr.error)return message('Could not load project data.');
     appState=sr.data.data;
+    await loadCalendarStatuses();
     await loadEntries();
+  }
+
+  async function loadCalendarStatuses(){
+    const fy=appState?.meta?.currentFY||'2026-27',year=Number(fy.slice(0,4));
+    const from=year+'-04-01',to=(year+1)+'-03-31';
+    const [h,l]=await Promise.all([
+      sb.from('hr_holidays').select('holiday_date,holiday_name').gte('holiday_date',from).lte('holiday_date',to),
+      sb.from('hr_leave_requests').select('start_date,end_date,status,leave_type').eq('member_id',access.member_id).eq('status','Approved').lte('start_date',to).gte('end_date',from)
+    ]);
+    calendarLoadError=Boolean(h.error||l.error);
+    if(h.error)console.warn('Holiday status unavailable',h.error);
+    if(l.error)console.warn('Leave status unavailable',l.error);
+    holidays=h.data||[];
+    approvedLeaves=l.data||[];
   }
 
   async function logout(){await sb.auth.signOut();location.replace('/login.html');}
@@ -193,6 +230,51 @@
     render();
   }
 
+
+  function renderWorklogMonthStrip(month){
+    const [year,mon]=month.split('-').map(Number);
+    if(!year||!mon||mon<1||mon>12)return '';
+    const total=new Date(Date.UTC(year,mon,0)).getUTCDate();
+    const today=localDate(),byDay=new Map();
+    for(const entry of entries){
+      if(!String(entry.work_date).startsWith(month))continue;
+      const key=entry.work_date,current=byDay.get(key)||{count:0,minutes:0};
+      current.count++;
+      current.minutes+=Number(entry.minutes||0);
+      byDay.set(key,current);
+    }
+    const days=[];
+    let filled=0,missing=0;
+    for(let n=1;n<=total;n++){
+      const ds=month+'-'+String(n).padStart(2,'0');
+      const dow=new Date(Date.UTC(year,mon-1,n)).getUTCDay();
+      const weekend=dow===0||dow===6;
+      const holiday=holidays.find(h=>h.holiday_date===ds);
+      const leave=approvedLeaves.find(l=>l.start_date<=ds&&l.end_date>=ds);
+      const actual=byDay.get(ds);
+      let type,label;
+      if(weekend||holiday){type='off';label=holiday?'Holiday: '+holiday.holiday_name:'Weekend';}
+      else if(leave){type='leave';label='Approved '+(leave.leave_type||'leave');}
+      else if(actual){type='filled';filled++;label=actual.count+' '+(actual.count===1?'entry':'entries')+' · '+duration(actual.minutes);}
+      else if(ds>today){type='upcoming';label='Upcoming';}
+      else {type='missing';missing++;label='No Work Log';}
+      days.push('<button type="button" class="wl-month-dot is-'+type+(ds===selectedDate?' is-selected':'')+'" data-action="open-day" data-date="'+ds+'" aria-label="'+esc(n+' '+month+' · '+label)+'" title="'+esc(n+' '+month+' · '+label)+'">'+n+'</button>');
+    }
+    const monthName=new Date(Date.UTC(year,mon-1,1)).toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+    return '<section class="panel wl-month-strip" aria-label="Daily Work Log status for '+esc(monthName)+'">'+
+      '<div class="wl-month-head"><div><div class="section-eyebrow">WORK LOG CONSISTENCY</div><strong>'+esc(monthName)+'</strong><small>Every date at a glance. Select a circle to open that day.</small></div>'+
+      '<div style="text-align:right"><strong>'+filled+' filled · '+missing+' missing</strong><small>Weekdays with Work Logs / without Work Logs</small></div></div>'+
+      '<div class="wl-month-track" style="--wl-days:'+total+'">'+days.join('')+'</div>'+
+      '<div class="wl-month-footer"><div class="wl-month-legend">'+
+      '<span class="wl-month-key"><i class="wl-month-swatch" style="background:#246f4a"></i>Filled</span>'+
+      '<span class="wl-month-key"><i class="wl-month-swatch" style="background:#a93e4b"></i>Missing</span>'+
+      '<span class="wl-month-key"><i class="wl-month-swatch" style="background:#a76b37"></i>Weekend / Holiday</span>'+
+      '<span class="wl-month-key"><i class="wl-month-swatch" style="background:#dabc57"></i>Approved leave</span>'+
+      '<span class="wl-month-key"><i class="wl-month-swatch" style="background:#403c45"></i>Upcoming</span></div>'+
+      (calendarLoadError?'<small class="wl-month-status">Leave or holiday data unavailable. Statuses may be incomplete.</small>':'')+
+      '</div></section>';
+  }
+
   function render(){
     if(worklogMode==='monthly')return renderMonthly();
     const day=entries.filter(e=>e.work_date===selectedDate).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
@@ -211,6 +293,7 @@
           ${kpi('Logged today',duration(dayMin),day.length+' '+(day.length===1?'entry':'entries'),'is-accent')}
           ${kpi('This month',duration(monthMin)+' / '+benchmark+'h','176h = 22 average working days × 8 hours','')}
         </section>
+        ${renderWorklogMonthStrip(month)}
         <section class="panel">
           <div class="panel-header"><div><div class="section-eyebrow">Add work</div><h2 class="panel-title">New time entry</h2><p class="panel-subtitle">Log project work or company/internal time. Internal time stays separate from client project effort.</p></div></div>
           <div class="panel-body">
@@ -261,6 +344,7 @@
     document.getElementById('worklogRoot').innerHTML=`
       <div class="stack-lg">${worklogTabs()}
         <section class="worklog-summary"><div><div class="section-eyebrow">Monthly overview</div><h2 style="margin:5px 0 4px">${esc(monthLabel)}</h2><p style="color:var(--muted)">Your logged hours across projects and dates. Choose a date to edit entries in Daily Log.</p></div><div class="worklog-summary-actions"><label class="field"><span class="field-label">Month</span><input type="month" data-control="worklog-month" value="${month}"></label></div></section>
+        ${renderWorklogMonthStrip(month)}
         <section class="grid-2">${kpi('Total logged',duration(minutes)+' / '+benchmark+'h',utilisation+'% · 22 average working days × 8 hours · '+list.length+' entries','is-accent')}
           ${kpi('Remaining benchmark hours',duration(remaining),'Benchmark less submitted work logs','')}
           ${kpi('Above benchmark',duration(extra),extra?'Additional logged effort':'No hours above monthly benchmark','')}
