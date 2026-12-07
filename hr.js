@@ -2,7 +2,7 @@
 const hcfg=window.JG_SUPABASE;
 const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
-let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
+let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],attendance=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
 const LEAVE_OPEN_DATE='2027-01-01';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
@@ -46,10 +46,10 @@ function balance(id,type){const key=type==='Earned Leave'?'earned_adjustment':'s
 async function queryData(){
 const result=await Promise.all([
  hsb.from('hr_reporting').select('*'),hsb.from('hr_policy').select('*'),hsb.from('hr_holidays').select('*'),
- hsb.from('hr_leave_requests').select('*'),hsb.from('hr_leave_blocks').select('*'),hsb.from('hr_leave_opening').select('*')
+ hsb.from('hr_leave_requests').select('*'),hsb.from('hr_leave_blocks').select('*'),hsb.from('hr_leave_opening').select('*'),hsb.from('jg_attendance').select('member_id,attendance_date,work_mode,check_in_at,check_out_at').eq('attendance_date',localDate())
 ]);
 for(const q of result){if(q.error)throw q.error;}
-[reporting,policies,holidays,requests,blocks,openings]=result.map(q=>q.data||[]);
+[reporting,policies,holidays,requests,blocks,openings,attendance]=result.map(q=>q.data||[]);
 }
 async function refresh(){try{await queryData();render();}catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load the HR workspace</h2><p>'+esc(err.message||'Please refresh and try again.')+'</p></section>';}}
 async function init(){
@@ -85,7 +85,7 @@ try{
  render();
 }catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load People & Leave</h2><p>'+esc(err.message||'Please try again.')+'</p></section>';}}
 function nav(){if(isIntern)return '<div class="hr-tabs"><button type="button" class="is-active">Holidays</button></div>';
-const items=[['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
+const items=[['today',"Today's Status"],['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
 function calendar(){
 let first=new Date(year,month-1,1).getDay();first=(first+6)%7;
 const max=new Date(year,month,0).getDate();
@@ -94,8 +94,8 @@ for(let i=0;i<Math.ceil((first+max)/7)*7;i++){
 const d=i-first+1,date=iso(year,month,d),valid=d>=1&&d<=max;
 const holiday=valid?holidays.filter(h=>h.holiday_date===date):[];
 const away=isIntern?[]:(valid?blocks.filter(b=>b.start_date<=date&&b.end_date>=date):[]);
-const events=[...holiday.map(h=>'<span class="event holiday">'+esc(h.holiday_name)+'</span>'),...away.slice(0,3).map(b=>'<span class="event away">'+esc(person(b.member_id))+' · Away</span>')];
-if(away.length>3)events.push('<span class="hr-muted">+'+(away.length-3)+' away</span>');
+const events=[...holiday.map(h=>'<span class="event holiday">'+esc(h.holiday_name)+'</span>'),...away.sort((a,b)=>person(a.member_id).localeCompare(person(b.member_id))).map(b=>'<span class="event away">'+esc(person(b.member_id))+' · Away</span>')];
+
 cells.push('<div class="hr-day '+(!valid?'outside ':'')+(date===localDate()?'today':'')+'"><strong>'+(valid?d:'')+'</strong>'+events.join('')+'</div>');
 }
 const count=holidays.filter(h=>h.holiday_date.slice(0,4)===String(year)&&h.holiday_type!=='Optional'&&h.location==='All').length;
@@ -114,6 +114,30 @@ return cards+'<div class="hr-two">'+section('Request Leave',form)+section('My Le
  '<details><summary style="cursor:pointer;font-weight:650">Read company leave rules</summary><p style="white-space:pre-wrap;line-height:1.6">'+esc(p?.policy_notes||'The leave policy for this year has not been published yet.')+'</p></details>')+
  '<p class="hr-muted">Leave balances are indicative until existing Keka leave history and individual opening balances are imported. Quarterly credits follow the configured calendar-year policy; HR must verify probation, notice periods and exceptions.</p>';
 }
+
+function todayStatus(){
+ const date=localDate(),dayLabel=fmt(date),isWeekend=[0,6].includes(new Date(date+'T12:00:00').getDay());
+ const companyHoliday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
+ const active=members.filter(m=>m.active!==false&&m.type!=='Intern'&&m.type!=='Freelancer');
+ const rows=active.map(m=>{
+  const leave=blocks.find(b=>b.member_id===m.id&&b.start_date<=date&&b.end_date>=date);
+  const record=attendance.find(a=>a.member_id===m.id);
+  const status=companyHoliday?'Holiday':isWeekend?'Weekend':leave?'Approved leave':record?.check_out_at?'Checked out':record?.check_in_at?(record.work_mode==='WFH'?'WFH':'In office'):'Not checked in';
+  return {id:m.id,name:m.name,team:group(m.id),status,record,leave};
+ }).sort((a,b)=>a.name.localeCompare(b.name));
+ const count=status=>rows.filter(r=>r.status===status).length;
+ const pending=requests.filter(r=>r.status==='Pending'&&(hrAdmin||reporting.some(x=>x.member_id===r.member_id&&x.manager_member_id===access.member_id)));
+ const stats=[['Team members',rows.length],['In office',count('In office')],['Working from home',count('WFH')],['Approved leave',count('Approved leave')],['Not checked in',count('Not checked in')],['Pending approvals',pending.length]];
+ const summary='<div class="hr-today-stats">'+stats.map(([name,num])=>'<div class="hr-today-stat"><span class="hr-muted">'+esc(name)+'</span><strong>'+num+'</strong></div>').join('')+'</div>';
+ const requestsPanel=section('Pending leave requests','<div class="hr-list">'+(pending.length?pending.map(r=>'<div class="hr-row hr-list-item"><span><strong>'+esc(person(r.member_id))+'</strong><span class="hr-muted" style="display:block">'+esc(r.leave_type)+' · '+fmt(r.start_date)+' to '+fmt(r.end_date)+'</span></span>'+(canApprove?'<span class="hr-pills"><button class="hr-action secondary" data-decision="Rejected" data-id="'+esc(r.id)+'">Reject</button><button class="hr-action" data-decision="Approved" data-id="'+esc(r.id)+'">Approve</button></span>':statusPill('Pending'))+'</div>').join(''):'<p class="hr-muted">No pending leave requests in your approval queue.</p>')+'</div>');
+ const groupCard=g=>section(g+' · Team status','<div class="hr-list">'+(rows.filter(r=>r.team===g).map(r=>'<div class="hr-row hr-list-item"><strong>'+esc(r.name)+'</strong><span class="hr-pill '+(r.status==='Approved leave'?'approved':r.status==='Not checked in'?'pending':'')+'">'+esc(r.status)+'</span></div>').join('')||'<p class="hr-muted">No team members assigned.</p>')+'</div>');
+ return '<div class="hr-row"><div><h2 style="margin:0">Today’s Status</h2><p class="hr-muted">'+dayLabel+' · Live check-ins and approved leave</p></div><button class="hr-action secondary" data-refresh-today="1">Refresh status</button></div>'+summary+
+ (companyHoliday?'<p class="hr-muted">Company holiday: '+esc(companyHoliday.holiday_name)+'</p>':isWeekend?'<p class="hr-muted">Weekend · check-in status is informational.</p>':'')+
+ '<div class="hr-two">'+section('Attendance summary','<div class="hr-list">'+[['Checked out',count('Checked out')],['In office',count('In office')],['Working from home',count('WFH')],['Approved leave',count('Approved leave')],['Not checked in',count('Not checked in')]].map(([x,n])=>row2(x,n)).join('')+'</div>')+requestsPanel+'</div>'+
+ '<div class="hr-grid">'+['POND 1','POND 2','POOL'].map(groupCard).join('')+'</div>'+
+ '<p class="hr-muted">Not checked in means no attendance record is visible, not confirmed absence. Approved leave and attendance are separate signals. Check-in counts reflect the records accessible to your account.</p>';
+}
+
 function availability(){
 const date=localDate();const active=members.filter(m=>m.active!==false&&m.type!=='Intern');
 const companyHoliday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
@@ -152,11 +176,11 @@ const adjustment='<form id="openingForm" class="hr-form"><label>Employee<select 
 return policySection+section('Reporting Managers & Teams',assignment)+section('Opening Balances / Corrections',adjustment);
 }
 function render(){
-if(isIntern||!['calendar','leave','availability','approvals','settings'].includes(tab)||(tab==='approvals'&&!canApprove)||(tab==='settings'&&!hrAdmin))tab='calendar';
+if(isIntern||!['today','calendar','leave','availability','approvals','settings'].includes(tab)||(tab==='approvals'&&!canApprove)||(tab==='settings'&&!hrAdmin))tab='calendar';
  const mapped={calendar:'hr',leave:'hr-leave',availability:'hr-team',approvals:'hr-approvals',settings:'hr-settings'};
  document.querySelectorAll('.jg-workspace-nav [data-view]').forEach(item=>item.classList.toggle('is-active',item.dataset.view===mapped[tab]));
 root.innerHTML=nav()+'<div id="hrFlash" hidden></div><div class="hr-row"><div class="hr-muted">Calendar year <strong>'+year+'</strong></div><div class="hr-pills"><button class="hr-action secondary" data-year="-1">‹ Year</button><button class="hr-action secondary" data-year="1">Year ›</button></div></div>'+
-(tab==='calendar'?calendar():tab==='leave'?leave():tab==='availability'?availability():tab==='approvals'?approvals():settings());
+(tab==='today'?todayStatus():tab==='calendar'?calendar():tab==='leave'?leave():tab==='availability'?availability():tab==='approvals'?approvals():settings());
 }
 async function writeRequest(form){
 if(!leaveIsOpen())throw Error('Leave requests open from 1 January 2027.');
