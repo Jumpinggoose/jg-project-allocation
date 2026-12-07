@@ -100,6 +100,30 @@
 .hr-page .hr-calendar{align-items:stretch}
 @media(max-width:1100px){.hr-today-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.hr-today-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hr-today-stat{padding:12px}.hr-today-stat strong{font-size:24px}}
+
+/* Leave-only team roster: all days fit one row on desktop. */
+.hr-roster-card{min-width:0}
+.hr-roster-scroll{overflow-x:auto;max-width:100%;margin-top:12px}
+.hr-roster-inner{min-width:730px}
+.hr-roster-row{display:grid;grid-template-columns:140px minmax(0,1fr) 36px;gap:10px;align-items:center;border-bottom:1px solid #38393e;padding:8px 0}
+.hr-roster-header{border-bottom:1px solid #57575e}
+.hr-roster-name{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr-roster-days{display:grid;grid-template-columns:repeat(31,minmax(0,1fr));align-items:center;gap:2px;min-width:0}
+.hr-roster-date{font-size:9px;text-align:center;color:#aaaab3}
+.hr-roster-date.is-weekend{color:#f7b65a}
+.hr-roster-dot{display:flex;align-items:center;justify-content:center;width:clamp(12px,1.7vw,19px);height:clamp(12px,1.7vw,19px);margin:auto;border-radius:50%;font-size:8px;font-weight:650;background:#3d4147;color:#efeff2}
+.hr-roster-dot.is-leave,.hr-roster-swatch.is-leave{background:#dabc57;color:#201a08}
+.hr-roster-dot.is-pending,.hr-roster-swatch.is-pending{background:#8b6ccf;color:white}
+.hr-roster-dot.is-holiday,.hr-roster-swatch.is-holiday{background:#e47c92;color:#251519}
+.hr-roster-dot.is-weekend,.hr-roster-swatch.is-weekend{background:#e6a342;color:#241b0d}
+.hr-roster-dot.is-workday,.hr-roster-swatch.is-workday{background:#4e8c69;color:white}
+.hr-roster-dot.is-today{outline:2px solid #faf8fc;outline-offset:1px}
+.hr-roster-total{text-align:right;font-size:12px}
+.hr-roster-key{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;color:#c6c6ce;font-size:11px}
+.hr-roster-key span{display:flex;align-items:center;gap:5px}
+.hr-roster-swatch{width:10px;height:10px;display:inline-block;border-radius:50%}
+@media(min-width:1100px){.hr-roster-inner{min-width:0}.hr-roster-row{grid-template-columns:150px minmax(0,1fr) 36px}.hr-roster-dot{width:clamp(10px,1.35vw,18px);height:clamp(10px,1.35vw,18px)}}
+@media(max-width:750px){.hr-roster-row{grid-template-columns:120px minmax(0,1fr) 28px}.hr-roster-dot{width:15px;height:15px}}
 </style>  <link rel="stylesheet" href="jg-navigation.css">
 </head><body class="hr-page"><div class="app-shell">
 <aside class="sidebar">
