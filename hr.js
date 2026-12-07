@@ -231,6 +231,7 @@ const el=e.target.closest('button');if(!el)return;
 if(el.dataset.tab){if(isIntern && el.dataset.tab!=='calendar')return;tab=el.dataset.tab;const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);render();return;}
 if(el.dataset.month){month+=Number(el.dataset.month);if(month===0){month=12;year--;}if(month===13){month=1;year++;}render();return;}
 if(el.dataset.year){year+=Number(el.dataset.year);render();return;}
+ if(el.dataset.refreshToday){el.disabled=true;await refresh();return;}
 el.disabled=true;
 try{
  if(el.dataset.decision)await decision(el.dataset.id,el.dataset.decision);
