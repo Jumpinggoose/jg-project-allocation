@@ -90,6 +90,16 @@
  .hr-page .hr-tabs button{white-space:nowrap;padding:10px 12px}
 }
 
+
+/* Today overview: compact metrics followed by approvals and team status */
+.hr-today-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.hr-today-stat{background:#202126;border:1px solid #393A40;border-radius:16px;padding:17px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.hr-today-stat strong{font-size:29px;font-weight:750;line-height:1;color:#faf8fc}
+.hr-today-stat .hr-muted{font-size:12px;line-height:1.35}
+.hr-page .hr-day{height:auto;overflow:visible;min-width:0}
+.hr-page .hr-calendar{align-items:stretch}
+@media(max-width:1100px){.hr-today-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.hr-today-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hr-today-stat{padding:12px}.hr-today-stat strong{font-size:24px}}
 </style>  <link rel="stylesheet" href="jg-navigation.css">
 </head><body class="hr-page"><div class="app-shell">
 <aside class="sidebar">
