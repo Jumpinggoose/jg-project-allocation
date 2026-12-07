@@ -118,7 +118,7 @@ return cards+'<div class="hr-two">'+section('Request Leave',form)+section('My Le
 function todayStatus(){
  const now=localDate(), currentMonth=year===Number(now.slice(0,4))&&month===Number(now.slice(5,7));
  const first=iso(year,month,1), max=new Date(year,month,0).getDate(), last=iso(year,month,max);
- const active=members.filter(m=>m.active!==false&&m.type!=='Intern'&&m.type!=='Freelancer').sort((a,b)=>a.name.localeCompare(b.name));
+ const active=members.filter(m=>m.active!==false&&!['piyush','tuhin'].includes(String(m.id).toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
  const dayStatus=(id,date)=>{
   const day=new Date(date+'T12:00:00').getDay();
   const holiday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
