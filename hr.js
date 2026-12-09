@@ -4,9 +4,9 @@ const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
 let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
-const LEAVE_OPEN_DATE='2027-01-01';
+const LEAVE_OPEN_DATE='2026-12-09';
 const leaveIsOpen=()=>localDate()>=LEAVE_OPEN_DATE;
-const leavePauseMessage=()=>section('Leave applications open 1 January 2027','<p class="hr-muted">December 2026 leave has been recorded by HR. Employee leave applications reopen on 1 January 2027 under the annual leave policy. Approved leave appears automatically in the Work Log calendar.</p>');
+const leavePauseMessage=()=>section('Leave applications','<p class="hr-muted">Leave applications are available. Earned Leave requires 30 days advance notice; Sick Leave and Compassion Leave have no advance notice requirement.</p>');
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
 function iso(y,m,d){return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');}
@@ -85,7 +85,7 @@ try{
  render();
 }catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load People & Leave</h2><p>'+esc(err.message||'Please try again.')+'</p></section>';}}
 function nav(){if(isIntern)return '<div class="hr-tabs"><button type="button" class="is-active">Holidays</button></div>';
-const items=[['today',"Today's Status"],['calendar','Calendar'],['leave',leaveIsOpen()?'My Leave':'My Leave · Jan 2027'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
+const items=[['today',"Today's Status"],['calendar','Calendar'],['leave','My Leave'],['availability','Team Availability']];if(canApprove)items.push(['approvals','Approvals']);if(hrAdmin)items.push(['settings','HR Settings']);return '<div class="hr-tabs">'+items.map(([id,n])=>'<button type="button" data-tab="'+id+'" class="'+(tab===id?'is-active':'')+'">'+n+'</button>').join('')+'</div>';}
 function calendar(){
 let first=new Date(year,month-1,1).getDay();first=(first+6)%7;
 const max=new Date(year,month,0).getDate();
@@ -100,14 +100,14 @@ cells.push('<div class="hr-day '+(!valid?'outside ':'')+(date===localDate()?'tod
 }
 const count=holidays.filter(h=>h.holiday_date.slice(0,4)===String(year)&&h.holiday_type!=='Optional'&&h.location==='All').length;
 const navigation='<div class="hr-row"><div><h2 style="margin:0">'+esc(calendarMonths())+'</h2><div class="hr-muted">Calendar year · '+count+' published company/public holidays · annual list editable by HR</div></div><div class="hr-pills"><button class="hr-action secondary" data-month="-1">‹ Previous</button><button class="hr-action secondary" data-month="1">Next ›</button></div></div>';
-return section(isIntern?'Holiday Calendar':'Holiday & Leave Calendar',(isIntern?'':leaveIsOpen()?'':'<p class="hr-muted" style="padding:12px 16px;border:1px solid #67455c;border-radius:12px;margin:12px 0">Leave applications are paused until 1 January 2027 while HR prepares the new holiday list. The calendar remains available for reference.</p>')+navigation+'<div class="hr-calendar" style="margin-top:16px">'+cells.join('')+'</div><p class="hr-muted">Holidays will be entered by management. Approved leave appears as “Away”; personal reasons remain private.</p>');
+return section(isIntern?'Holiday Calendar':'Holiday & Leave Calendar',(isIntern?'':leaveIsOpen()?'':'<p class="hr-muted" style="padding:12px 16px;border:1px solid #67455c;border-radius:12px;margin:12px 0">Leave applications are available in the My Leave tab.</p>')+navigation+'<div class="hr-calendar" style="margin-top:16px">'+cells.join('')+'</div><p class="hr-muted">Holidays will be entered by management. Approved leave appears as “Away”; personal reasons remain private.</p>');
 }
 function leave(){
 if(!leaveIsOpen())return leavePauseMessage();
 const p=currentPolicy();
 const boxes=[['Earned Leave',balance(access.member_id,'Earned Leave')],['Sick Leave',balance(access.member_id,'Sick Leave')],['Compassion Leave',Math.max(0,Number(p?.compassion_days||0)-totalFor(access.member_id,'Compassion Leave'))]];
 const cards='<div class="hr-grid">'+boxes.map(([n,v])=>'<div class="hr-card"><div class="hr-muted">'+n+' · indicative balance</div><div class="hr-stat">'+v+' days</div></div>').join('')+'</div>';
-const form='<form id="leaveForm" class="hr-form"><label>Leave type<select name="type" required>'+['Earned Leave','Sick Leave','Compassion Leave'].map(v=>'<option>'+v+'</option>').join('')+'</select></label><div class="hr-two"><label>From<input name="start" type="date" required></label><label>To<input name="end" type="date" required></label></div><label>Reason (visible only to authorised approvers)<textarea name="reason" maxlength="1000" placeholder="Brief explanation, if required"></textarea></label><div class="hr-muted">Dates are calculated on weekdays for the initial request. HR will review holidays, sandwich rules, eligibility and supporting documentation. Happy Period WFH will be enabled once individual eligibility is configured. In-app requests are pending official confirmation as an approved submission channel.</div><button type="submit">Submit request</button></form>';
+const form='<form id="leaveForm" class="hr-form"><label>Leave type<select name="type" required>'+['Earned Leave','Sick Leave','Compassion Leave'].map(v=>'<option>'+v+'</option>').join('')+'</select></label><div class="hr-two"><label>From<input name="start" type="date" required></label><label>To<input name="end" type="date" required></label></div><label>Reason (visible only to authorised approvers)<textarea name="reason" maxlength="1000" placeholder="Brief explanation, if required"></textarea></label><div class="hr-muted">Earned Leave must be requested at least 30 calendar days before the start date. Sick Leave and Compassion Leave may be requested without advance notice. HR reviews holidays, sandwich rules, eligibility and supporting documentation. Happy Period WFH will be enabled once individual eligibility is configured. In-app requests are pending official confirmation as an approved submission channel.</div><button type="submit">Submit request</button></form>';
 const history=myRequests().map(r=>'<div class="hr-list-item"><div class="hr-row"><strong>'+esc(r.leave_type)+'</strong>'+statusPill(r.status)+'</div><div class="hr-muted">'+fmt(r.start_date)+' to '+fmt(r.end_date)+' · '+r.days+' days'+(r.decided_by?' · Reviewed by '+esc(person(r.decided_by)):'')+'</div></div>').join('')||'<p class="hr-muted">No leave requests yet.</p>';
 return cards+'<div class="hr-two">'+section('Request Leave',form)+section('My Leave History','<div class="hr-list">'+history+'</div>')+'</div>'+
  section('JUMPINGGOOSE Leave Policy · '+year,
@@ -195,12 +195,17 @@ root.innerHTML=nav()+'<div id="hrFlash" hidden></div><div class="hr-row"><div cl
 (tab==='today'?todayStatus():tab==='calendar'?calendar():tab==='leave'?leave():tab==='availability'?availability():tab==='approvals'?approvals():settings());
 }
 async function writeRequest(form){
-if(!leaveIsOpen())throw Error('Leave requests open from 1 January 2027.');
+if(!leaveIsOpen())throw Error('Leave requests are not yet open.');
 const f=new FormData(form),type=f.get('type'),start=String(f.get('start')),end=String(f.get('end')),reason=String(f.get('reason')||'').trim();
 if(!['Earned Leave','Sick Leave','Compassion Leave'].includes(type))throw Error('Unsupported leave type. Contact HR.');
 const days=daysRange(start,end);
 if(!start||!end||end<start||start.slice(0,4)!==end.slice(0,4)||start.slice(0,4)!==String(year))throw Error('Select dates within the same calendar year.');
 if(!currentPolicy())throw Error('Leave policy for this year has not yet been configured by HR.');
+if(type==='Earned Leave'){
+ const notice=Number(currentPolicy().planned_notice_days??30);
+ const minStart=new Date(localDate()+'T12:00:00');minStart.setDate(minStart.getDate()+notice);
+ if(start<localISO(minStart))throw Error('Earned Leave requires at least '+notice+' calendar days notice. Earliest eligible start: '+fmt(localISO(minStart))+'. Sick and Compassion Leave have no advance-notice restriction.');
+}
 if(!days||days>45)throw Error('Select a valid working-day period (up to 45 weekdays).');
 if(roleType(access.member_id)==='Intern'||roleType(access.member_id)==='Freelancer')throw Error('Leave entitlements for interns and freelancers require HR confirmation.');
 if(type==='Happy Period WFH'&&days!==1)throw Error('Happy Period WFH is limited to one working day.');
@@ -214,7 +219,7 @@ const result=await hsb.from('hr_leave_requests').insert(payload);if(result.error
 await refresh();message('Leave request submitted. HR / reporting manager will review it.');
 }
 async function decision(id,status){
-if(!leaveIsOpen())throw Error('Leave approvals open from 1 January 2027.');
+if(!leaveIsOpen())throw Error('Leave approvals are not yet open.');
 if(!canApprove)return;
 const req=requests.find(r=>r.id===id);if(!req||req.status!=='Pending')throw Error('This request is no longer pending.');
 if(!window.confirm(status+' the request from '+person(req.member_id)+'?'))return;
