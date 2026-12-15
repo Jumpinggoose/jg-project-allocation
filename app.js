@@ -1840,6 +1840,7 @@ async function openMemberModal({ member = null, group = null } = {}) {
       </div>`,
     footer: `
       <button class="button button-secondary" type="button" data-modal-action="cancel">Cancel</button>
+      ${isEdit && member?.email && userCanEdit() ? '<button class="button button-secondary" type="button" id="sendWelcomeEmailButton">Send welcome email</button>' : ''}
       <button class="button button-primary" type="button" id="saveMemberButton">${isEdit ? 'Save changes' : 'Add member'}</button>`
   });
 
@@ -1869,6 +1870,32 @@ async function openMemberModal({ member = null, group = null } = {}) {
   }
 
   document.getElementById('saveMemberButton').addEventListener('click', () => saveMemberFromModal(member?.id || null));
+  const welcomeButton = document.getElementById('sendWelcomeEmailButton');
+  if (welcomeButton) welcomeButton.addEventListener('click', async () => {
+    welcomeButton.disabled = true;
+    welcomeButton.textContent = 'Sending…';
+    try {
+      const { data, error } = await supabaseClient.functions.invoke('jg-welcome-email', {
+        body: { member_id: member.id }
+      });
+      if (error || data?.error) {
+        const context = data?.detail || data?.error || error?.message || 'Unknown error';
+        showToast('Welcome email could not be sent: ' + context, 'error');
+      } else if (data?.status === 'sent') {
+        welcomeButton.textContent = 'Welcome email sent';
+        showToast('Welcome email accepted by Resend for the new member and reporting manager.');
+      } else {
+        welcomeButton.textContent = 'Already attempted';
+        showToast('Welcome email already attempted for this member. Check email log.', 'warning');
+      }
+    } catch (error) {
+      console.error('Welcome email request failed', error);
+      showToast('Welcome email request failed. Check browser console.', 'error');
+    } finally {
+      welcomeButton.disabled = false;
+      if (welcomeButton.textContent === 'Sending…') welcomeButton.textContent = 'Send welcome email';
+    }
+  });
 }
 
 async function saveMemberFromModal(memberId) {
