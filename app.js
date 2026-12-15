@@ -64,6 +64,7 @@ const DEFAULT_DATA = {
 let state = deepClone(DEFAULT_DATA);
 let storageMode = 'local';
 let saveTimer = null;
+let welcomePendingMemberId = null;
 let remotePollTimer = null;
 let remotePending = null;
 let modalCommitted = false;
@@ -436,6 +437,28 @@ async function persistState(options = {}) {
     localBackup();
     updateSyncUI('saved', 'Supabase shared database');
 
+    // Send only when the new member is present in the successfully persisted state.
+    if (welcomePendingMemberId) {
+      const newId = welcomePendingMemberId;
+      const persisted = (saved.data?.members || []).some(m => m.id === newId && m.active !== false);
+      if (persisted) {
+        welcomePendingMemberId = null;
+        try {
+          const { data: welcome, error: welcomeError } = await supabaseClient.functions.invoke('jg-welcome-email', {
+            body: { member_id: newId }
+          });
+          if (welcomeError || welcome?.error) {
+            console.warn('Welcome email could not be sent', welcomeError || welcome);
+            showToast('Member saved, but the welcome email could not be sent. Check the email log.', 'warning');
+          } else if (welcome?.status === 'sent') {
+            showToast('Welcome email sent to the new member and reporting manager.');
+          }
+        } catch (welcomeError) {
+          console.warn('Welcome email error', welcomeError);
+          showToast('Member saved, but the welcome email could not be sent.', 'warning');
+        }
+      }
+    }
     if (!options.silent) showToast('Changes saved.');
   } catch (error) {
     console.error(error);
@@ -1937,6 +1960,9 @@ async function saveMemberFromModal(memberId) {
       await syncEmployeeReporting(member, reportingManagerId);
     }
 
+    // Queue welcome only for a newly created active member with an email.
+    // The send happens after the shared project state is saved successfully.
+    if (existingIndex < 0 && member.active && member.email) welcomePendingMemberId = member.id;
     scheduleSave();
     modalCommitted = true;
     els.modal.close();
