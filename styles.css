@@ -1621,6 +1621,28 @@ summary:focus-visible {
   background: var(--purple-soft);
 }
 
+/* Give missed deadlines a distinct warning treatment without overriding project status. */
+.deadline-item.is-overdue {
+  background: rgba(217, 72, 67, 0.085);
+  border-color: rgba(234, 96, 88, 0.62);
+  box-shadow: inset 3px 0 0 #EA6058;
+}
+
+.deadline-item.is-overdue .deadline-date {
+  background: rgba(215, 58, 67, 0.20);
+  color: #FF7970;
+}
+
+.deadline-item.is-overdue .deadline-overdue-label {
+  color: #FF7970;
+  font-weight: 800;
+}
+
+.deadline-item.is-overdue:hover {
+  border-color: #EA6058;
+  box-shadow: inset 3px 0 0 #EA6058, 0 12px 28px rgba(217, 72, 67, 0.12);
+}
+
 .deadline-date strong {
   display: block;
   font-size: 16px;
