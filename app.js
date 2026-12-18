@@ -2845,9 +2845,10 @@ function renderDeadlineItem(project) {
   const date = parseLocalDate(project.endDate);
   const day = date ? String(date.getDate()).padStart(2, '0') : '--';
   const month = date ? date.toLocaleDateString('en-GB', { month: 'short' }) : '';
-  return `<div class="deadline-item">
+  const overdue = project.status !== 'Completed' && Boolean(project.endDate) && daysBetweenToday(project.endDate) < 0;
+  return `<div class="deadline-item${overdue ? ' is-overdue' : ''}">
     <div class="deadline-date"><strong>${day}</strong><span>${escapeHtml(month)}</span></div>
-    <div><h4>${escapeHtml(project.brand)}</h4><p>${escapeHtml(project.pond)} · ${escapeHtml(project.type)} · ${escapeHtml(deadlineLabel(project))}</p></div>
+    <div><h4>${escapeHtml(project.brand)}</h4><p>${escapeHtml(project.pond)} · ${escapeHtml(project.type)} · <span class="${overdue ? 'deadline-overdue-label' : ''}">${escapeHtml(deadlineLabel(project))}</span></p></div>
     <span class="status-pill ${slug(project.status)}">${escapeHtml(project.status)}</span>
   </div>`;
 }
