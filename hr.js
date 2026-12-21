@@ -2,6 +2,7 @@
 const hcfg=window.JG_SUPABASE;
 const hsb=window.supabase.createClient(hcfg.url,hcfg.publishableKey);
 const root=document.getElementById('hrRoot');
+let worklogDates=new Set(),worklogMonthLoaded='',worklogCoverageError=false;
 let me=null,access=null,appState=null,members=[],reporting=[],policies=[],holidays=[],requests=[],blocks=[],openings=[],isIntern=false,tab=new URLSearchParams(location.search).get('tab')||'calendar',year=new Date().getFullYear(),month=new Date().getMonth()+1,hrAdmin=false,canApprove=false;
 const names=new Map();
 const LEAVE_OPEN_DATE='2026-12-09';
@@ -51,7 +52,33 @@ const result=await Promise.all([
 for(const q of result){if(q.error)throw q.error;}
 [reporting,policies,holidays,requests,blocks,openings]=result.map(q=>q.data||[]);
 }
-async function refresh(){try{await queryData();render();}catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load the HR workspace</h2><p>'+esc(err.message||'Please refresh and try again.')+'</p></section>';}}
+// Only authorised worklog managers may inspect team-wide missing entries.
+const WORKLOG_START_DATE='2026-11-16';
+function canReviewTeamWorklogs(){return access?.access_level==='management'||String(me?.email||'').toLowerCase()==='apeksha@jumpinggoose.com';}
+async function loadMonthlyWorklogs(force=false){
+ if(tab!=='today'||isIntern||!canReviewTeamWorklogs())return;
+ const key=year+'-'+String(month).padStart(2,'0');
+ if(!force&&worklogMonthLoaded===key)return;
+ const first=iso(year,month,1),last=iso(year,month,new Date(year,month,0).getDate());
+ if(last<WORKLOG_START_DATE||first>=localDate()){worklogDates=new Set();worklogMonthLoaded=key;worklogCoverageError=false;return;}
+ const entries=[];
+ try{
+  for(let offset=0;offset<15000;offset+=500){
+   const q=await hsb.from('time_entries').select('employee_id,work_date,minutes')
+     .gte('work_date',first).lt('work_date',localDate()).lte('work_date',last).range(offset,offset+499);
+   if(q.error)throw q.error;
+   const page=q.data||[];entries.push(...page);
+   if(page.length<500)break;
+   if(offset+500>=15000)throw Error('Monthly Work Log result incomplete.');
+  }
+  worklogDates=new Set(entries.filter(x=>Number(x.minutes)>0).map(x=>x.employee_id+'|'+x.work_date));
+  worklogMonthLoaded=key;worklogCoverageError=false;
+ }catch(err){
+  console.error('Could not load Work Log completion status',err);
+  worklogDates=new Set();worklogMonthLoaded='';worklogCoverageError=true;
+ }
+}
+async function refresh(){try{await queryData();await loadMonthlyWorklogs(true);render();}catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load the HR workspace</h2><p>'+esc(err.message||'Please refresh and try again.')+'</p></section>';}}
 async function init(){
 try{
  const auth=await hsb.auth.getUser();if(auth.error||!auth.data.user){location.replace('/login.html');return;}me=auth.data.user;
@@ -80,7 +107,7 @@ try{
  const sr=await hsb.from('app_state').select('data').eq('id',1).single();
  if(sr.error)throw sr.error;
  appState=sr.data.data;members=(appState.members||[]).filter(m=>m.name);members.forEach(m=>names.set(m.id,m.name));
- await queryData();canApprove=hrAdmin||isManager(access.member_id);
+ await queryData();await loadMonthlyWorklogs();canApprove=hrAdmin||isManager(access.member_id);
  window.JGNav?.setAccess({level:access.access_level,memberId:access.member_id,email,title:access.title,canApprove});
  render();
 }catch(err){console.error(err);root.innerHTML='<section class="hr-card"><h2>Unable to load People & Leave</h2><p>'+esc(err.message||'Please try again.')+'</p></section>';}}
@@ -119,6 +146,7 @@ function todayStatus(){
  const now=localDate(), currentMonth=year===Number(now.slice(0,4))&&month===Number(now.slice(5,7));
  const first=iso(year,month,1), max=new Date(year,month,0).getDate(), last=iso(year,month,max);
  const active=members.filter(m=>m.active!==false&&!['piyush','tuhin'].includes(String(m.id).toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
+ const hasWorklogCoverage=canReviewTeamWorklogs()&&worklogMonthLoaded===year+'-'+String(month).padStart(2,'0')&&!worklogCoverageError;
  const dayStatus=(id,date)=>{
   const day=new Date(date+'T12:00:00').getDay();
   const holiday=holidays.find(h=>h.holiday_date===date&&h.location==='All'&&h.holiday_type!=='Optional');
@@ -129,24 +157,31 @@ function todayStatus(){
   if(leave)return {type:'leave',label:'Approved leave'};
   if(pending)return {type:'pending',label:'Leave requested (pending approval)'};
   if(date>localDate())return {type:'upcoming',label:'Upcoming working day'};
-  return {type:'workday',label:'Working day (no approved leave recorded)'};
+  // Today's Work Log remains open; only preceding days can be missed.
+  const employee=member(id);
+  if(hasWorklogCoverage&&date<localDate()&&date>=WORKLOG_START_DATE&&(!employee?.joiningDate||date>=employee.joiningDate)){
+   if(!worklogDates.has(id+'|'+date))return {type:'missing',label:'Missing Work Log entry'};
+   return {type:'workday',label:'Work Log recorded'};
+  }
+  return {type:'workday',label:date===localDate()?'Today · Work Log still open':'Working day (Work Log status unavailable)'};
  };
  const offToday=active.filter(m=>dayStatus(m.id,now).type==='leave');
  const todayPending=active.filter(m=>dayStatus(m.id,now).type==='pending');
  const todayOffRows=offToday.map(m=>'<div class="hr-row hr-list-item"><strong>'+esc(m.name)+'</strong><span class="hr-muted">'+esc(group(m.id))+'</span></div>').join('');
  const monthLeave=active.map(m=>({member:m,days:Array.from({length:max},(_,i)=>dayStatus(m.id,iso(year,month,i+1)))}));
  const offMonth=monthLeave.reduce((n,r)=>n+r.days.filter(d=>d.type==='leave').length,0);
+ const missingMonth=monthLeave.reduce((n,r)=>n+r.days.filter(d=>d.type==='missing').length,0);
  const pending=requests.filter(r=>r.status==='Pending'&&(hrAdmin||reporting.some(x=>x.member_id===r.member_id&&x.manager_member_id===access.member_id)));
  const nextSeven=active.filter(m=>{for(let i=1;i<=7;i++){let d=new Date(now+'T12:00:00');d.setDate(d.getDate()+i);if(dayStatus(m.id,localISO(d)).type==='leave')return true;}return false;});
- const stats=[['People off today',offToday.length],['Scheduled today',active.length-offToday.length],['Leave days this month',offMonth],['Off in next 7 days',nextSeven.length],['Pending approvals',pending.length]];
+ const stats=[['People off today',offToday.length],['Scheduled today',active.length-offToday.length],['Leave days this month',offMonth],['Off in next 7 days',nextSeven.length],['Pending approvals',pending.length],...(hasWorklogCoverage?[['Missing Work Logs · Month',missingMonth]]:[])];
  const summary='<div class="hr-today-stats">'+stats.map(([name,num])=>'<div class="hr-today-stat"><span class="hr-muted">'+esc(name)+'</span><strong>'+num+'</strong></div>').join('')+'</div>';
  const offPanel=section('People off today · '+fmt(now),'<div class="hr-list">'+(todayOffRows||'<p class="hr-muted">Nobody has approved leave for today.</p>')+'</div>'+(todayPending.length?'<p class="hr-muted">'+todayPending.map(x=>esc(x.name)).join(', ')+' have pending requests for today.</p>':''));
  const upcoming=blocks.filter(b=>b.end_date>=now&&b.start_date<=localISO(new Date(new Date(now+'T12:00:00').getTime()+7*86400000))).sort((a,b)=>a.start_date.localeCompare(b.start_date));
  const upcomingPanel=section('Upcoming approved leave · Next 7 days','<div class="hr-list">'+(upcoming.length?upcoming.map(b=>'<div class="hr-row hr-list-item"><strong>'+esc(person(b.member_id))+'</strong><span class="hr-muted">'+fmt(b.start_date)+' – '+fmt(b.end_date)+'</span></div>').join(''):'<p class="hr-muted">No upcoming approved leave.</p>')+'</div>');
  const requestsPanel=section('Pending leave requests','<div class="hr-list">'+(pending.length?pending.map(r=>'<div class="hr-row hr-list-item"><span><strong>'+esc(person(r.member_id))+'</strong><span class="hr-muted" style="display:block">'+esc(r.leave_type)+' · '+fmt(r.start_date)+' – '+fmt(r.end_date)+'</span></span>'+(canApprove&&leaveIsOpen()?'<span class="hr-pills"><button class="hr-action secondary" data-decision="Rejected" data-id="'+esc(r.id)+'">Reject</button><button class="hr-action" data-decision="Approved" data-id="'+esc(r.id)+'">Approve</button></span>':statusPill('Pending'))+'</div>').join(''):'<p class="hr-muted">No pending requests in your approval queue.</p>')+'</div>');
  const headers=Array.from({length:max},(_,i)=>{const d=new Date(iso(year,month,i+1)+'T12:00:00'),weekend=[0,6].includes(d.getDay());return '<span class="hr-roster-date'+(weekend?' is-weekend':'')+'" title="'+esc(fmt(iso(year,month,i+1)))+'">'+(i+1)+'</span>';}).join('');
- const lines=monthLeave.map(({member:m,days})=>'<div class="hr-roster-row"><span class="hr-roster-name" title="'+esc(m.name)+'">'+esc(m.name)+'</span><div class="hr-roster-days">'+days.map((d,i)=>'<span class="hr-roster-dot is-'+d.type+(currentMonth&&i+1===Number(now.slice(8,10))?' is-today':'')+'" title="'+esc(m.name+' · '+fmt(iso(year,month,i+1))+' · '+d.label)+'" aria-label="'+esc(d.label)+'">'+(i+1)+'</span>').join('')+'</div><strong class="hr-roster-total">'+days.filter(d=>d.type==='leave').length+'</strong></div>').join('');
- const roster='<section class="hr-card hr-roster-card"><div class="hr-row"><div><h2 style="margin:0">Team Leave Calendar</h2><p class="hr-muted">'+esc(calendarMonths())+' · All employees · '+offMonth+' approved employee-leave days</p></div><div class="hr-pills"><button class="hr-action secondary" data-month="-1">‹</button><button class="hr-action secondary" data-month="1">›</button></div></div><div class="hr-roster-key"><span><i class="hr-roster-swatch is-leave"></i>Approved leave</span><span><i class="hr-roster-swatch is-pending"></i>Pending</span><span><i class="hr-roster-swatch is-holiday"></i>Holiday</span><span><i class="hr-roster-swatch is-weekend"></i>Weekend</span><span><i class="hr-roster-swatch is-workday"></i>Working day</span><span><i class="hr-roster-swatch is-upcoming"></i>Upcoming</span></div><div class="hr-roster-scroll"><div class="hr-roster-inner"><div class="hr-roster-row hr-roster-header"><strong class="hr-roster-name">Employee</strong><div class="hr-roster-days">'+headers+'</div><strong class="hr-roster-total">Off</strong></div>'+lines+'</div></div><p class="hr-muted">Numbers are calendar dates. An unmarked working day means no approved leave is recorded, not confirmed attendance. Each employee is shown on a separate row; no names are hidden behind “+more”.</p></section>';
+ const lines=monthLeave.map(({member:m,days})=>'<div class="hr-roster-row"><span class="hr-roster-name" title="'+esc(m.name)+'">'+esc(m.name)+'</span><div class="hr-roster-days">'+days.map((d,i)=>'<span class="hr-roster-dot is-'+d.type+(currentMonth&&i+1===Number(now.slice(8,10))?' is-today':'')+'" title="'+esc(m.name+' · '+fmt(iso(year,month,i+1))+' · '+d.label)+'" aria-label="'+esc(d.label)+'">'+(i+1)+'</span>').join('')+'</div><strong class="hr-roster-total">'+days.filter(d=>d.type==='leave').length+'</strong>'+(hasWorklogCoverage?'<strong class="hr-roster-total is-missing-total">'+days.filter(d=>d.type==='missing').length+'</strong>':'')+'</div>').join('');
+ const roster='<section class="hr-card hr-roster-card"><div class="hr-row"><div><h2 style="margin:0">Team Leave & Work Log Calendar</h2><p class="hr-muted">'+esc(calendarMonths())+' · All employees · '+offMonth+' approved employee-leave days</p></div><div class="hr-pills"><button class="hr-action secondary" data-month="-1">‹</button><button class="hr-action secondary" data-month="1">›</button></div></div><div class="hr-roster-key"><span><i class="hr-roster-swatch is-leave"></i>Approved leave</span><span><i class="hr-roster-swatch is-pending"></i>Pending</span><span><i class="hr-roster-swatch is-holiday"></i>Holiday</span><span><i class="hr-roster-swatch is-weekend"></i>Weekend</span><span><i class="hr-roster-swatch is-workday"></i>Working day</span><span><i class="hr-roster-swatch is-upcoming"></i>Upcoming</span>'+(hasWorklogCoverage?'<span><i class="hr-roster-swatch is-missing"></i>Missing Work Log</span>':'')+'</div>'+(worklogCoverageError?'<p class="hr-muted">Work Log status unavailable. Missing entries are not inferred.</p>':'')+'<div class="hr-roster-scroll"><div class="hr-roster-inner"><div class="hr-roster-row hr-roster-header"><strong class="hr-roster-name">Employee</strong><div class="hr-roster-days">'+headers+'</div><strong class="hr-roster-total">Off</strong>'+(hasWorklogCoverage?'<strong class="hr-roster-total">Missed</strong>':'')+'</div>'+lines+'</div></div><p class="hr-muted">Numbers are calendar dates. Red marks a past working day with no Work Log. Approved leave, pending leave, weekends, holidays and days before joining are excluded. Today is not marked as missed. Green is a working day or a submitted log, not verified attendance.</p></section>';
  return '<div class="hr-row"><div><h2 style="margin:0">Today’s Leave Overview</h2><p class="hr-muted">'+fmt(now)+' · Approved absences, upcoming leave and month-wide team visibility</p></div><button class="hr-action secondary" data-refresh-today="1">Refresh</button></div>'+summary+'<div class="hr-grid">'+offPanel+upcomingPanel+requestsPanel+'</div>'+roster;
 }
 
@@ -245,9 +280,9 @@ if(r.error)throw r.error;await refresh();message('Reporting line saved for '+per
 async function openingSave(form){const f=new FormData(form);const id=String(f.get('member'));const r=await hsb.from('hr_leave_opening').upsert({member_id:id,calendar_year:year,earned_adjustment:Number(f.get('earned')||0),sick_adjustment:Number(f.get('sick')||0),notes:String(f.get('notes')||'')},{onConflict:'member_id,calendar_year'});if(r.error)throw r.error;await refresh();message('Leave balance adjustment saved.');}
 root.addEventListener('click',async e=>{
 const el=e.target.closest('button');if(!el)return;
-if(el.dataset.tab){if(isIntern && el.dataset.tab!=='calendar')return;tab=el.dataset.tab;const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);render();return;}
-if(el.dataset.month){month+=Number(el.dataset.month);if(month===0){month=12;year--;}if(month===13){month=1;year++;}render();return;}
-if(el.dataset.year){year+=Number(el.dataset.year);render();return;}
+if(el.dataset.tab){if(isIntern && el.dataset.tab!=='calendar')return;tab=el.dataset.tab;const u=new URL(location.href);u.searchParams.set('tab',tab);history.replaceState(null,'',u);await loadMonthlyWorklogs();render();return;}
+if(el.dataset.month){month+=Number(el.dataset.month);if(month===0){month=12;year--;}if(month===13){month=1;year++;}await loadMonthlyWorklogs();render();return;}
+if(el.dataset.year){year+=Number(el.dataset.year);await loadMonthlyWorklogs();render();return;}
  if(el.dataset.refreshToday){el.disabled=true;await refresh();return;}
 el.disabled=true;
 try{
