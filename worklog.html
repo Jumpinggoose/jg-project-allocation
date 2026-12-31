@@ -148,7 +148,16 @@
   const sb=window.supabase.createClient(cfg.url,cfg.publishableKey);
   let user=null, access=null, appState=null, entries=[], holidays=[], approvedLeaves=[], calendarLoadError=false, editingEntryId=null, lastSelectedProjectId='', selectedDate=new URLSearchParams(location.search).get('date')||localDate(), worklogMode=new URLSearchParams(location.search).get('mode')==='monthly'?'monthly':'daily';
 
-  document.addEventListener('DOMContentLoaded',init);
+  let loadingWatchdog = null;
+  document.addEventListener('DOMContentLoaded', () => {
+    loadingWatchdog = window.setTimeout(() => {
+      message('GOOSEBASE is taking longer than expected to load. The database service may be temporarily unavailable.');
+    }, 18000);
+    init().catch(error => {
+      console.error('Work Log initialization failed',error);
+      message('Could not load your Work Log. Please try again.');
+    });
+  });
 
   async function init(){
     const auth=await sb.auth.getUser();
@@ -276,6 +285,7 @@
   }
 
   function render(){
+    if (loadingWatchdog) { window.clearTimeout(loadingWatchdog); loadingWatchdog = null; }
     if(worklogMode==='monthly')return renderMonthly();
     const day=entries.filter(e=>e.work_date===selectedDate).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
     const month=selectedDate.slice(0,7);
@@ -520,7 +530,11 @@
   function kpi(l,v,m,c){return '<article class="kpi-card '+c+'"><div class="kpi-label">'+esc(l)+'</div><div class="kpi-value">'+esc(v)+'</div><div class="kpi-meta">'+esc(m)+'</div></article>';}
   function esc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
   function attr(v){return esc(v);}
-  function message(m){document.getElementById('worklogRoot').innerHTML='<div class="notice">'+esc(m)+'</div>';}
+  function message(m){
+    if (loadingWatchdog) { window.clearTimeout(loadingWatchdog); loadingWatchdog = null; }
+    document.getElementById('worklogRoot').innerHTML='<div class="notice">'+esc(m)+' <button type="button" id="retryWorklogLoad" class="button" style="margin-left:12px">Retry loading</button></div>';
+    document.getElementById('retryWorklogLoad')?.addEventListener('click',()=>location.reload());
+  }
   function toast(m,type=''){const el=document.createElement('div');el.className='toast '+(type?'is-'+type:'');el.textContent=m;document.getElementById('toastRegion').appendChild(el);setTimeout(()=>el.remove(),3200);}
   </script>
 </body>
